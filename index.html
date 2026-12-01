@@ -1290,6 +1290,10 @@ body{animation:none!important}
                 <div class="font-bold text-sm">🖼️ Actualizar fotos del catálogo</div>
                 <div style="font-size:11px;color:#6b7280;margin-top:2px;">Descarga las fotos nuevas para la vista Catálogo de la venta.</div>
             </button>
+            <button onclick="irACatalogo('stockauto')" class="w-full text-left p-4 rounded-2xl border border-gray-200 bg-gray-50 active:scale-95 transition">
+                <div class="font-bold text-sm">🔄 Stock automático al catálogo</div>
+                <div style="font-size:11px;color:#6b7280;margin-top:2px;">El catálogo se actualiza solo: se agota cuando el POS llega a cero y vuelve cuando hay stock.</div>
+            </button>
         </div>
     </div>
 
@@ -1353,6 +1357,25 @@ body{animation:none!important}
                 <input type="text" id="nuevos-cat-pass" placeholder="Contraseña" autocomplete="off" data-lpignore="true" data-form-type="other" style="-webkit-text-security:disc" class="w-full p-3 border rounded-xl text-sm">
             </div>
             <button id="btn-enviar-nuevos-cat" onclick="enviarNuevosCatalogo()" class="hidden w-full bg-blue-600 text-white font-bold py-3 rounded-xl text-sm shadow-sm">Enviar al catálogo</button>
+        </div>
+    </div>
+
+    <!-- Stock automático al catálogo -->
+    <div id="modal-stock-auto-catalogo" class="fixed inset-0 bg-black/50 z-50 hidden flex flex-col justify-end max-w-md mx-auto">
+        <div class="bg-white rounded-t-3xl p-5 space-y-3 max-h-[90vh] flex flex-col">
+            <div class="flex justify-between items-center border-b pb-2">
+                <h3 class="font-bold text-base">🔄 Stock automático al catálogo</h3>
+                <button onclick="cerrarModal('modal-stock-auto-catalogo')" class="text-gray-400 font-bold text-xl" aria-label="Cerrar">×</button>
+            </div>
+            <p class="text-xs text-gray-500">El stock de tu POS manda, por clave de producto: si hay stock, el catálogo lo muestra; si llega a cero, lo marca agotado solo. La contraseña se usa una sola vez para activar; no se guarda.</p>
+            <div class="space-y-2">
+                <input type="email" id="stock-cat-email" placeholder="Correo del administrador" autocomplete="username" class="w-full p-3 border rounded-xl text-sm">
+                <input type="text" id="stock-cat-pass" placeholder="Contraseña" autocomplete="off" data-lpignore="true" data-form-type="other" style="-webkit-text-security:disc" class="w-full p-3 border rounded-xl text-sm">
+            </div>
+            <label class="flex items-center gap-3 text-sm"><input type="checkbox" id="stock-cat-activo" style="width:20px;height:20px;" onchange="if(!this.checked) desactivarStockAutoCatalogo();"> <span>Activado</span></label>
+            <p id="stock-cat-estado" class="text-xs text-gray-500"></p>
+            <button onclick="activarStockAutoCatalogo()" class="w-full bg-blue-600 text-white font-bold py-3 rounded-xl text-sm shadow-sm">Activar y sincronizar ahora</button>
+            <button onclick="sincronizarStockCatalogo()" class="w-full bg-gray-100 text-gray-700 font-bold py-3 rounded-xl text-sm">Sincronizar ahora</button>
         </div>
     </div>
 
@@ -2039,6 +2062,7 @@ function guardarTodo() {
     _escribirSiCambio('yimi_config_ticket', configTicket);
     actualizarContadorClientesUI();
     subirDatosNubeDebounced();
+    programarSyncStockCatalogo();
 }
 // LITE: version agrupada de guardarTodo para toques que pueden repetirse
 // (marcar no-compro, dias de cliente, promos). Junta los guardados en 300 ms
@@ -6712,6 +6736,7 @@ function irACatalogo(op) {
     cerrarModal('modal-catalogo-menu');
     if (op === 'precios') abrirEnvioPreciosCatalogo();
     else if (op === 'nuevos') abrirEnvioNuevosCatalogo();
+    else if (op === 'stockauto') abrirStockAutoCatalogo();
     else sincronizarFotosCatalogo(true);
 }
 
@@ -7352,6 +7377,180 @@ async function enviarNuevosCatalogo() {
         btn.disabled = false;
     }
 }
+
+// -------------------- STOCK AUTOMÁTICO AL CATÁLOGO --------------------
+// El POS es la fuente de verdad del stock, por clave de producto (SKU):
+// si hay stock, el catálogo lo muestra; si llega a cero, lo marca agotado solo.
+// La contraseña del administrador se usa una sola vez para activar; solo se
+// guarda el token de sesión (refresh token) en este teléfono.
+const CAT_STOCK_CFG_KEY = 'digar_cat_stock';
+const CAT_STOCK_AUTO_KEY = 'digar_cat_stock_auto';
+let _catStockTimer = null, _catStockRunning = false;
+
+function catStockCfg() { try { return JSON.parse(localStorage.getItem(CAT_STOCK_CFG_KEY)) || null; } catch (e) { return null; } }
+function catStockGuardarCfg(c) { try { localStorage.setItem(CAT_STOCK_CFG_KEY, JSON.stringify(c)); } catch (e) {} }
+function catStockAutoMap() { try { return JSON.parse(localStorage.getItem(CAT_STOCK_AUTO_KEY)) || {}; } catch (e) { return {}; } }
+function catStockGuardarAuto(m) { try { localStorage.setItem(CAT_STOCK_AUTO_KEY, JSON.stringify(m)); } catch (e) {} }
+
+async function catIdToken() {
+    const cfg = catStockCfg();
+    if (!cfg || !cfg.refreshToken) return null;
+    if (cfg.idToken && cfg.idExp && Date.now() < cfg.idExp - 60000) return cfg.idToken;
+    const key = CATALOGO_API_KEY || localStorage.getItem('digar_cat_apikey') || '';
+    if (!key) return null;
+    try {
+        const r = await fetch(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(key)}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(cfg.refreshToken)
+        });
+        if (!r.ok) return null;
+        const j = await r.json();
+        cfg.idToken = j.id_token; cfg.idExp = Date.now() + (Number(j.expires_in) || 3600) * 1000;
+        if (j.refresh_token) cfg.refreshToken = j.refresh_token;
+        catStockGuardarCfg(cfg);
+        return cfg.idToken;
+    } catch (e) { return null; }
+}
+
+// Función pura: decide qué cambios de agotado hay que mandar al catálogo.
+// El stock del POS manda por clave (SKU): stock > 0 = mostrar, stock 0 = agotado.
+function calcularCambiosStock(itemsCatalogo, productosPos) {
+    const porSku = new Map();
+    productosPos.forEach(p => {
+        const k = String(p.sku || '').trim().toUpperCase();
+        if (k && !porSku.has(k)) porSku.set(k, p);
+    });
+    const cambios = [];
+    const vistos = new Set();
+    itemsCatalogo.forEach(c => {
+        const codigo = String(c.codigo || c.sku || c.code || '').trim().toUpperCase();
+        if (!codigo || vistos.has(codigo)) return;
+        vistos.add(codigo);
+        const p = porSku.get(codigo);
+        if (!p) return; // sin producto en el POS: no se toca
+        const agotadoPos = !(Number(p.stock) > 0);
+        if (!!c.outOfStock !== agotadoPos) {
+            cambios.push({ doc: c.__name, sku: codigo, nombre: p.nombre, nuevoAgotado: agotadoPos });
+        }
+    });
+    return { cambios };
+}
+
+async function descargarCatalogoStock() {
+    const base = `https://firestore.googleapis.com/v1/projects/${CATALOGO_PROJECT_ID}/databases/(default)/documents/productos`;
+    const key = CATALOGO_API_KEY || localStorage.getItem('digar_cat_apikey') || '';
+    const kq = key ? `&key=${encodeURIComponent(key)}` : '';
+    const mask = 'mask.fieldPaths=code&mask.fieldPaths=outOfStock';
+    const docs = [];
+    let token = '';
+    do {
+        const url = `${base}?pageSize=300&${mask}${kq}${token ? '&pageToken=' + encodeURIComponent(token) : ''}`;
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        (j.documents || []).forEach(d => {
+            const obj = { __name: d.name, __raw: d.fields || {} };
+            Object.keys(d.fields || {}).forEach(k => { obj[k] = valorFirestore(d.fields[k]); });
+            docs.push(obj);
+        });
+        token = j.nextPageToken || '';
+    } while (token);
+    return docs;
+}
+
+async function sincronizarStockCatalogo() {
+    if (_catStockRunning) return;
+    const cfg = catStockCfg();
+    if (!cfg || !cfg.enabled) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    _catStockRunning = true;
+    try {
+        const token = await catIdToken();
+        if (!token) return;
+        const items = await descargarCatalogoStock();
+        const r = calcularCambiosStock(items, productos);
+        if (!r.cambios.length) { cfg.lastSync = Date.now(); cfg.lastMsg = 'Sin cambios: el catálogo ya refleja tu stock.'; catStockGuardarCfg(cfg); return; }
+        const base = `https://firestore.googleapis.com/v1/projects/${CATALOGO_PROJECT_ID}/databases/(default)/documents`;
+        let ok = 0; const fallos = [];
+        for (let i = 0; i < r.cambios.length; i++) {
+            const c = r.cambios[i];
+            try {
+                const docPath = c.doc.replace(/^.*\/documents\//, '');
+                const url = `${base}/${docPath}?updateMask.fieldPaths=outOfStock&currentDocument.exists=true`;
+                const rp = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ fields: { outOfStock: { booleanValue: c.nuevoAgotado } } }) });
+                if (!rp.ok) throw new Error('HTTP ' + rp.status);
+                ok++;
+            } catch (e) { fallos.push(`${c.sku} (${e.message})`); }
+        }
+        cfg.lastSync = Date.now();
+        cfg.lastMsg = `Catálogo actualizado: ${ok} producto(s)${fallos.length ? ' · fallaron: ' + fallos.join(', ') : ''}.`;
+        catStockGuardarCfg(cfg);
+        const st = $('stock-cat-estado'); if (st) st.innerText = cfg.lastMsg;
+    } catch (e) {
+        console.warn('[DIGAR] sync stock catálogo', e);
+    } finally { _catStockRunning = false; }
+}
+
+function programarSyncStockCatalogo() {
+    const cfg = catStockCfg();
+    if (!cfg || !cfg.enabled) return;
+    if (_catStockTimer) clearTimeout(_catStockTimer);
+    _catStockTimer = setTimeout(sincronizarStockCatalogo, 5000);
+}
+
+function abrirStockAutoCatalogo() {
+    $('modal-stock-auto-catalogo').classList.remove('hidden');
+    const cfg = catStockCfg() || {};
+    $('stock-cat-email').value = cfg.email || localStorage.getItem('digar_cat_email') || '';
+    $('stock-cat-pass').value = '';
+    $('stock-cat-activo').checked = !!cfg.enabled;
+    $('stock-cat-estado').innerText = cfg.lastMsg || (cfg.enabled ? 'Activado. Se actualiza solo al vender o ajustar stock.' : 'Sin activar. Entra una vez con tu cuenta de administrador del catálogo y queda automático.');
+}
+
+async function activarStockAutoCatalogo() {
+    const email = $('stock-cat-email').value.trim();
+    const pass = $('stock-cat-pass').value;
+    const st = $('stock-cat-estado');
+    if (!email || !pass) { st.innerText = 'Escribe correo y contraseña del administrador del catálogo.'; return; }
+    const apiKey = await obtenerApiKeyCatalogo();
+    if (!apiKey) { st.innerText = 'Hace falta la apiKey del catálogo.'; return; }
+    st.innerText = 'Iniciando sesión…';
+    try {
+        const rl = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password: pass, returnSecureToken: true })
+        });
+        const jl = await rl.json();
+        if (!rl.ok || !jl.idToken) {
+            const msg = (jl.error && jl.error.message) || ('HTTP ' + rl.status);
+            if (/API_KEY/i.test(msg)) localStorage.removeItem('digar_cat_apikey');
+            throw new Error(/INVALID|EMAIL_NOT_FOUND|PASSWORD/i.test(msg) ? 'Correo o contraseña incorrectos' : msg);
+        }
+        try { localStorage.setItem('digar_cat_email', email); } catch (e) {}
+        $('stock-cat-pass').value = '';
+        catStockGuardarCfg({ email, refreshToken: jl.refreshToken, idToken: jl.idToken, idExp: Date.now() + (Number(jl.expiresIn) || 3600) * 1000, enabled: true, lastSync: null, lastMsg: '' });
+        $('stock-cat-activo').checked = true;
+        st.innerText = 'Listo. Sincronizando stock ahora…';
+        await sincronizarStockCatalogo();
+        const cfg = catStockCfg();
+        st.innerText = cfg.lastMsg || 'Activado. Se actualiza solo al vender o ajustar stock.';
+    } catch (e) {
+        console.error(e);
+        st.innerText = 'No se pudo activar: ' + e.message;
+    }
+}
+
+function desactivarStockAutoCatalogo() {
+    const cfg = catStockCfg() || {};
+    cfg.enabled = false;
+    catStockGuardarCfg(cfg);
+    $('stock-cat-activo').checked = false;
+    $('stock-cat-estado').innerText = 'Desactivado. El catálogo ya no se actualiza solo.';
+}
+
+// Arranque: si está activado, reconciliar una vez al abrir la app y al volver el internet.
+setTimeout(function () { try { const c = catStockCfg(); if (c && c.enabled) sincronizarStockCatalogo(); } catch (e) {} }, 15000);
+window.addEventListener('online', function () { setTimeout(function () { try { const c = catStockCfg(); if (c && c.enabled) sincronizarStockCatalogo(); } catch (e) {} }, 3000); });
 
 // -------------------- IMPRESIÓN BLUETOOTH --------------------
 const UUIDS_IMPRESORA = [
@@ -8940,7 +9139,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-11-30-a';
+const APP_BUILD = '2026-11-30-b';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){
@@ -9591,7 +9790,7 @@ setTimeout(driveRevisar, 60000); // LITE: la primera revision de Drive va a los 
 <script>
 // Que el teléfono NO ofrezca contraseñas guardadas en buscadores y demás campos: solo en los de acceso.
 (function () {
-    var ACCESO = { 'login-telefono': 1, 'login-password': 1, 'login-password-confirmar': 1, 'precios-cat-email': 1, 'precios-cat-pass': 1, 'nuevos-cat-email': 1, 'nuevos-cat-pass': 1 };
+    var ACCESO = { 'login-telefono': 1, 'login-password': 1, 'login-password-confirmar': 1, 'precios-cat-email': 1, 'precios-cat-pass': 1, 'nuevos-cat-email': 1, 'nuevos-cat-pass': 1, 'stock-cat-email': 1, 'stock-cat-pass': 1 };
     function proteger(el) {
         try {
             if (!el || !el.tagName) return;
@@ -9632,7 +9831,7 @@ function abrirAvisoPrivacidad() { var m = document.getElementById('modal-privaci
    - autocomplete off, data-form-type other, aria-autocomplete none, name único
    - auto-borrado: si un buscador queda 60 s sin tocarse, se limpia solo */
 (function(){
-  var ACCESO = { 'login-telefono': 1, 'login-password': 1, 'login-password-confirmar': 1, 'precios-cat-email': 1, 'precios-cat-pass': 1, 'nuevos-cat-email': 1, 'nuevos-cat-pass': 1, 'borrar-usuario': 1 };
+  var ACCESO = { 'login-telefono': 1, 'login-password': 1, 'login-password-confirmar': 1, 'precios-cat-email': 1, 'precios-cat-pass': 1, 'nuevos-cat-email': 1, 'nuevos-cat-pass': 1, 'stock-cat-email': 1, 'stock-cat-pass': 1, 'borrar-usuario': 1 };
   function esBuscador(el){
     var id = (el.id||'').toLowerCase();
     if (id.indexOf('buscador')>=0 || id.indexOf('buscar')>=0) return true;

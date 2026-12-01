@@ -1725,6 +1725,8 @@ body{animation:none!important}
                 <div id="edit-venta-lista-agregar" class="space-y-1.5 max-h-56 overflow-y-auto"></div>
             </div>
 
+            <div id="edit-venta-promo-info" class="hidden" style="background:#ecfdf5;color:#059669;font-weight:700;font-size:13px;padding:8px 12px;border-radius:10px"></div>
+
             <div class="bg-gray-50 p-4 rounded-2xl border space-y-1 text-sm">
                 <div class="flex justify-between"><span class="text-gray-500">Piezas</span><span class="font-bold" id="edit-venta-piezas">0</span></div>
                 <div class="flex justify-between"><span class="text-gray-500">Total anterior</span><span class="font-semibold text-gray-600" id="edit-venta-total-ant">$0.00</span></div>
@@ -3839,6 +3841,13 @@ function cambiarVista(v) {
     if (v !== 'clientes') { try { detenerGpsMapa(); _mapaVisible = false; } catch (e) {} }
     if (v === 'inicio' && typeof modoBotones === 'function' && !modoBotones()) v = 'clientes';
     const vistas = ['inicio', 'clientes', 'venta', 'productos', 'conteo', 'transacciones', 'mas', 'estadisticas', 'promos'];
+    // Al pasar a otra pantalla se borra lo escrito en los buscadores principales
+    const _vPrev = vistas.find(x => { const e = $(`vista-${x}`); return e && !e.classList.contains('hidden'); });
+    if (_vPrev && _vPrev !== v) {
+        ['buscador-clientes', 'buscador-venta', 'buscador-inventario', 'buscador-conteo'].forEach(id => { const i = $(id); if (i) i.value = ''; });
+        try { invConteoBusqueda = ''; } catch (e) {}
+        try { toggleLimpiarBuscadorVenta(); } catch (e) {}
+    }
     vistas.forEach(vista => {
         const el = $(`vista-${vista}`);
         const nav = $(`nav-${vista}`);
@@ -6315,6 +6324,19 @@ function calcularCambiosEdit() {
     return cambios;
 }
 
+// Promos del ticket: las que ya tenía + las que estaban vigentes el día del ticket (para productos nuevos)
+function editPromoIds(t) {
+    const f = t.fechaMs ? fechaLocal(new Date(t.fechaMs)) : hoy();
+    const ids = new Set((t.promos || []).map(p => String(p.id)));
+    promos.forEach(p => {
+        if (!p.on) return;
+        if (p.from && f < p.from) return;
+        if (p.to && f > p.to) return;
+        ids.add(String(p.id));
+    });
+    return [...ids];
+}
+
 function renderEditarVenta() {
     const t = transacciones.find(x => x.id === editVentaId);
     if (!t) return;
@@ -6338,7 +6360,13 @@ function renderEditarVenta() {
     }
 
     const piezas = editItems.reduce((a, i) => a + i.cant, 0);
-    const totalNuevo = editItems.reduce((a, i) => a + i.precioPersonalizado * i.cant, 0);
+    const _pe = pmCalc(editItems, { ids: editPromoIds(t) });
+    const totalNuevo = Math.round((editItems.reduce((a, i) => a + i.precioPersonalizado * i.cant, 0) - _pe.desc) * 100) / 100;
+    const _pi = $('edit-venta-promo-info');
+    if (_pi) {
+        _pi.classList.toggle('hidden', _pe.desc <= 0);
+        _pi.innerHTML = _pe.desc > 0 ? '🏷️ Promoción aplicada: ahorra ' + money(_pe.desc) + '<br><span style="font-weight:500;font-size:12px">' + _pe.detalle.map(d => pmEsc(d.n) + ' (' + d.d + ')').join(' · ') + '</span>' : '';
+    }
     $('edit-venta-piezas').innerText = piezas;
     $('edit-venta-total-ant').innerText = money(t.monto);
     $('edit-venta-total-nuevo').innerText = money(totalNuevo);
@@ -6463,7 +6491,7 @@ function guardarEdicionVenta() {
 
     // Actualizar la venta
     t.items = editItems.map(i => ({ ...i }));
-    const _pi = pmCalc(t.items, { ids: (t.promos || []).map(p => p.id) });
+    const _pi = pmCalc(t.items, { ids: editPromoIds(t) });
     t.promos = _pi.detalle;
     t.descuentoPromos = _pi.desc;
     t.monto = Math.round((t.items.reduce((a, i) => a + i.precioPersonalizado * i.cant, 0) - _pi.desc) * 100) / 100;
@@ -8912,7 +8940,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-11-26-a';
+const APP_BUILD = '2026-11-30-a';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

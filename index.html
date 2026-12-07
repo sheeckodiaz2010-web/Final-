@@ -972,14 +972,18 @@ body{animation:none!important}
                 <label class="text-[11px] font-semibold text-gray-500">Nombre</label>
                 <input type="text" id="cn-nombre" autocomplete="off" class="w-full p-3 bg-gray-50 border rounded-xl text-sm font-semibold focus:outline-none focus:border-purple-600">
             </div>
+            <div class="space-y-1">
+                <label class="text-[11px] font-semibold text-gray-500">Precio total (opcional: se divide entre la cantidad y pone el costo unitario solo)</label>
+                <input autocomplete="off" type="number" inputmode="decimal" step="0.01" min="0" id="cn-total" oninput="cnTotalInput()" placeholder="Ej. 688.63" class="w-full p-3 bg-gray-50 border rounded-xl text-sm font-semibold focus:outline-none focus:border-purple-600">
+            </div>
             <div class="grid grid-cols-2 gap-3">
                 <div class="space-y-1">
                     <label class="text-[11px] font-semibold text-gray-500">Costo unitario (sin impuestos)</label>
-                    <input autocomplete="off" type="number" inputmode="decimal" step="0.01" min="0" id="cn-costo" oninput="calcGananciaProdNuevo()" class="w-full p-3 bg-gray-50 border rounded-xl text-sm font-semibold focus:outline-none focus:border-purple-600">
+                    <input autocomplete="off" type="number" inputmode="decimal" step="0.01" min="0" id="cn-costo" oninput="calcGananciaProdNuevo(); cnSincTotal()" class="w-full p-3 bg-gray-50 border rounded-xl text-sm font-semibold focus:outline-none focus:border-purple-600">
                 </div>
                 <div class="space-y-1">
                     <label class="text-[11px] font-semibold text-gray-500">Cantidad comprada</label>
-                    <input autocomplete="off" type="number" inputmode="numeric" min="1" id="cn-cant" value="1" class="w-full p-3 bg-gray-50 border rounded-xl text-sm font-semibold focus:outline-none focus:border-purple-600">
+                    <input autocomplete="off" type="number" inputmode="numeric" min="1" id="cn-cant" value="1" oninput="cnSincTotal()" class="w-full p-3 bg-gray-50 border rounded-xl text-sm font-semibold focus:outline-none focus:border-purple-600">
                 </div>
                 <div class="space-y-1">
                     <label class="text-[11px] font-semibold text-gray-500">Precio de venta</label>
@@ -1021,16 +1025,16 @@ body{animation:none!important}
                 <div class="grid grid-cols-2 gap-2">
                     <div class="space-y-1">
                         <label class="text-[10px] font-semibold text-gray-500">Fecha</label>
-                        <input autocomplete="off" type="date" id="compra-fecha-input" class="w-full p-2.5 bg-gray-50 border rounded-xl text-xs font-semibold">
+                        <input autocomplete="off" type="date" id="compra-fecha-input" oninput="guardarBorradorCompra()" class="w-full p-2.5 bg-gray-50 border rounded-xl text-xs font-semibold">
                     </div>
                     <div class="space-y-1">
                         <label class="text-[10px] font-semibold text-gray-500">Folio (opcional)</label>
-                        <input autocomplete="off" type="text" id="compra-folio-input" placeholder="Ej. S99 19750" class="w-full p-2.5 bg-gray-50 border rounded-xl text-xs font-semibold">
+                        <input autocomplete="off" type="text" id="compra-folio-input" placeholder="Ej. S99 19750" oninput="guardarBorradorCompra()" class="w-full p-2.5 bg-gray-50 border rounded-xl text-xs font-semibold">
                     </div>
                 </div>
                 <div class="space-y-1">
                     <label class="text-[10px] font-semibold text-gray-500">Proveedor (opcional)</label>
-                    <input autocomplete="off" type="text" id="compra-proveedor-input" placeholder="Ej. Castillo del Dulce" class="w-full p-2.5 bg-gray-50 border rounded-xl text-xs font-semibold">
+                    <input autocomplete="off" type="text" id="compra-proveedor-input" placeholder="Ej. Castillo del Dulce" oninput="guardarBorradorCompra()" class="w-full p-2.5 bg-gray-50 border rounded-xl text-xs font-semibold">
                 </div>
                 <div class="space-y-1">
                     <label class="text-[10px] font-semibold text-gray-500">Pagado con</label>
@@ -1056,6 +1060,7 @@ body{animation:none!important}
                         <p class="text-xs text-gray-400 text-center py-4">No hay ítems en esta factura</p>
                     </div>
                 </div>
+                <button type="button" id="compra-borrador-nota" onclick="descartarBorradorCompra()" class="hidden w-full text-center text-[11px] text-amber-600 font-bold underline">Borrador recuperado — tocar aquí para descartarlo y empezar una factura nueva</button>
                 <div class="bg-gray-50 border rounded-xl p-3 space-y-2">
                     <div class="flex justify-between text-sm">
                         <span class="text-gray-500">Subtotal productos</span>
@@ -1710,6 +1715,7 @@ body{animation:none!important}
             <div class="pt-2 space-y-2">
                 <button onclick="imprimirTransaccionEspecifica(ventaSeleccionadaId)" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-3.5 rounded-2xl text-xs flex items-center justify-center gap-1.5 shadow-sm"><span>🖨️</span> Imprimir Ticket</button>
                 <button id="btn-editar-ticket" onclick="abrirEditarVenta()" class="w-full bg-blue-50 text-blue-700 font-bold py-3.5 rounded-2xl border border-blue-200 text-sm">✏️ Editar ticket</button>
+                <button id="btn-editar-factura" onclick="abrirEditarFacturaCompra(ventaSeleccionadaId)" class="hidden w-full bg-purple-50 text-purple-700 font-bold py-3.5 rounded-2xl border border-purple-200 text-sm">✏️ Editar factura de compra</button>
                 <button onclick="cancelarOrdenActual()" class="w-full bg-red-50 text-red-600 font-bold py-3.5 rounded-2xl border border-red-200 text-sm">🗑️ Cancelar / Eliminar transacción</button>
             </div>
         </div>
@@ -1992,6 +1998,8 @@ function _cargarBorradorCarrito() {
 }
 let carrito = _cargarBorradorCarrito();
 let facturaCompraItems = [];
+let compraEditTxId = null; // id de la factura de compra que se está editando (null = factura nueva)
+const BORRADOR_COMPRA_KEY = 'digar_factura_borrador';
 let compraMargenPct = 0.30;
 let compraPaso = 1;
 let compraIdxPrecio = 0;
@@ -5619,7 +5627,13 @@ function compraCalcularItem(item) {
 }
 
 function abrirModalCompra() {
+    const borrador = leerBorradorCompra();
+    if (borrador) { cargarBorradorCompra(borrador); return; }
+    iniciarFacturaCompraNueva();
+}
+function iniciarFacturaCompraNueva() {
     facturaCompraItems = [];
+    compraEditTxId = null;
     compraPaso = 1;
     if ($('compra-flete-input')) $('compra-flete-input').value = '';
     compraMargenPct = 0.30;
@@ -5632,9 +5646,88 @@ function abrirModalCompra() {
     if ($('compra-ieps-input')) $('compra-ieps-input').value = '0';
     if ($('compra-iva-input')) $('compra-iva-input').value = '0';
     if ($('buscar-prod-compra')) $('buscar-prod-compra').value = '';
+    if ($('compra-borrador-nota')) $('compra-borrador-nota').classList.add('hidden');
     poblarSelectProductosCompra();
     renderFacturaCompra();
     compraMostrarPaso(1);
+    $('modal-compra').classList.remove('hidden');
+}
+// Borrador de la factura: se guarda solo en el teléfono mientras la capturas,
+// para que no se pierda si cierras la ventana o se bloquea la app por inactividad.
+function guardarBorradorCompra() {
+    try {
+        localStorage.setItem(BORRADOR_COMPRA_KEY, JSON.stringify({
+            items: facturaCompraItems,
+            fecha: $('compra-fecha-input') ? $('compra-fecha-input').value : '',
+            folio: $('compra-folio-input') ? $('compra-folio-input').value : '',
+            proveedor: $('compra-proveedor-input') ? $('compra-proveedor-input').value : '',
+            ieps: $('compra-ieps-input') ? $('compra-ieps-input').value : '0',
+            iva: $('compra-iva-input') ? $('compra-iva-input').value : '0',
+            flete: $('compra-flete-input') ? $('compra-flete-input').value : '',
+            metodoPago: compraMetodoPago,
+            editTxId: compraEditTxId
+        }));
+    } catch (e) {}
+}
+function leerBorradorCompra() {
+    try {
+        const raw = localStorage.getItem(BORRADOR_COMPRA_KEY);
+        if (!raw) return null;
+        const d = JSON.parse(raw);
+        if (!d || !Array.isArray(d.items) || d.items.length === 0) return null;
+        return d;
+    } catch (e) { return null; }
+}
+function borrarBorradorCompra() { try { localStorage.removeItem(BORRADOR_COMPRA_KEY); } catch (e) {} }
+function cargarBorradorCompra(d) {
+    facturaCompraItems = d.items.map(i => ({ ...i }));
+    compraEditTxId = d.editTxId || null;
+    compraPaso = 1;
+    if ($('compra-flete-input')) $('compra-flete-input').value = d.flete || '';
+    compraMargenPct = 0.30;
+    setCompraMetodoPago(d.metodoPago === 'Tarjeta' ? 'Tarjeta' : 'Efectivo');
+    compraIdxPrecio = 0;
+    compraPreciosDecididos = [];
+    if ($('compra-fecha-input')) $('compra-fecha-input').value = d.fecha || hoy();
+    if ($('compra-folio-input')) $('compra-folio-input').value = d.folio || '';
+    if ($('compra-proveedor-input')) $('compra-proveedor-input').value = d.proveedor || '';
+    if ($('compra-ieps-input')) $('compra-ieps-input').value = d.ieps || '0';
+    if ($('compra-iva-input')) $('compra-iva-input').value = d.iva || '0';
+    if ($('buscar-prod-compra')) $('buscar-prod-compra').value = '';
+    if ($('compra-borrador-nota')) $('compra-borrador-nota').classList.remove('hidden');
+    poblarSelectProductosCompra();
+    renderFacturaCompra();
+    compraMostrarPaso(1);
+    $('modal-compra').classList.remove('hidden');
+}
+function descartarBorradorCompra() {
+    borrarBorradorCompra();
+    iniciarFacturaCompraNueva();
+}
+// Abrir una factura ya guardada para corregirla: se carga en los 3 pasos y al
+// guardar se descuenta del inventario lo que la original había sumado.
+function abrirEditarFacturaCompra(txId) {
+    const t = transacciones.find(x => x.id === txId);
+    if (!t || !Array.isArray(t.itemsCompra)) return;
+    compraEditTxId = txId;
+    facturaCompraItems = t.itemsCompra.map(i => ({ ...i }));
+    compraPaso = 1;
+    compraMargenPct = 0.30;
+    setCompraMetodoPago(t.metodoPago === 'Tarjeta' ? 'Tarjeta' : 'Efectivo');
+    compraIdxPrecio = 0;
+    compraPreciosDecididos = [];
+    if ($('compra-fecha-input')) $('compra-fecha-input').value = t.fechaStr || hoy();
+    if ($('compra-folio-input')) $('compra-folio-input').value = t.folio || '';
+    if ($('compra-proveedor-input')) $('compra-proveedor-input').value = t.proveedor || '';
+    if ($('compra-ieps-input')) $('compra-ieps-input').value = String(t.ieps != null ? t.ieps : 0);
+    if ($('compra-iva-input')) $('compra-iva-input').value = String(t.iva != null ? t.iva : 0);
+    if ($('compra-flete-input')) $('compra-flete-input').value = t.fleteMonto ? String(t.fleteMonto) : '';
+    if ($('buscar-prod-compra')) $('buscar-prod-compra').value = '';
+    if ($('compra-borrador-nota')) $('compra-borrador-nota').classList.add('hidden');
+    poblarSelectProductosCompra();
+    renderFacturaCompra();
+    compraMostrarPaso(1);
+    cerrarModal('modal-detalle-venta');
     $('modal-compra').classList.remove('hidden');
 }
 
@@ -5694,8 +5787,8 @@ function filtrarProductosCompra() {
 }
 
 function agregarItemAFacturaCompra() {
-    const prodId = parseInt($('select-prod-compra').value);
-    const p = productos.find(x => x.id === prodId);
+    const prodId = $('select-prod-compra').value;
+    const p = productos.find(x => String(x.id) === String(prodId));
     if (!p) return;
     const existente = facturaCompraItems.find(x => x.id === p.id);
     if (existente) existente.cant++;
@@ -5709,7 +5802,7 @@ function agregarItemAFacturaCompra() {
 }
 
 function crearProductoNuevoDesdeCompra() {
-    ['cn-nombre', 'cn-costo', 'cn-precio'].forEach(id => { $(id).value = ''; });
+    ['cn-nombre', 'cn-costo', 'cn-precio', 'cn-total'].forEach(id => { $(id).value = ''; });
     $('cn-cant').value = '1';
     calcGananciaProdNuevo();
     $('modal-compra-nuevo').classList.remove('hidden');
@@ -5724,6 +5817,22 @@ function calcGananciaProdNuevo() {
     const el = $('cn-ganancia');
     el.innerText = (gan < 0 ? '-' : '') + money(Math.abs(gan)) + ' · ' + pct + '%';
     el.style.color = gan < 0 ? '#dc2626' : (gan > 0 ? '#059669' : '#6b7280');
+}
+// Precio total -> costo unitario solo (total / cantidad); y al revés, si cambia
+// el costo o la cantidad, el total se actualiza para que siempre cuadren.
+function cnTotalInput() {
+    const total = parseFloat($('cn-total').value);
+    const cant = Math.max(1, parseInt($('cn-cant').value) || 1);
+    if (isNaN(total) || total < 0) return;
+    $('cn-costo').value = (Math.round(total / cant * 100) / 100).toFixed(2);
+    calcGananciaProdNuevo();
+}
+function cnSincTotal() {
+    const costo = parseFloat($('cn-costo').value) || 0;
+    const cant = Math.max(1, parseInt($('cn-cant').value) || 1);
+    const t = $('cn-total');
+    if (!t) return;
+    t.value = costo > 0 ? (Math.round(costo * cant * 100) / 100).toFixed(2) : '';
 }
 
 function confirmarProductoNuevoCompra() {
@@ -5775,16 +5884,23 @@ function renderFacturaCompra() {
                     <span class="font-bold text-gray-800">${escHtml(item.nombre)}</span>
                     <button type="button" class="text-red-500 font-bold px-1" data-rm="${idx}" aria-label="Cerrar">✕</button>
                 </div>
-                <div class="flex items-center gap-2 text-gray-500">
-                    Cant <input autocomplete="off" type="number" value="${item.cant}" class="w-14 p-1 border rounded text-center font-bold bg-white">
-                    Costo $ <input autocomplete="off" type="number" step="0.01" value="${item.costoUnitario}" class="w-20 p-1 border rounded text-center font-bold bg-white">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-gray-500">
+                    Cant <input autocomplete="off" type="number" value="${item.cant}" class="w-12 p-1 border rounded text-center font-bold bg-white">
+                    Total $ <input autocomplete="off" type="number" step="0.01" min="0" value="${(Math.round(item.cant * item.costoUnitario * 100) / 100).toFixed(2)}" class="w-20 p-1 border rounded text-center font-bold bg-white">
+                    Unit. $ <input autocomplete="off" type="number" step="0.01" min="0" value="${item.costoUnitario}" class="w-20 p-1 border rounded text-center font-bold bg-white">
                     <span class="font-bold text-purple-700 ml-auto">${money(sub)}</span>
                 </div>
             `;
             div.querySelector('[data-rm]').onclick = () => quitarItemFacturaCompra(idx);
             const inputs = div.querySelectorAll('input');
             inputs[0].onchange = e => { facturaCompraItems[idx].cant = Math.max(1, parseInt(e.target.value) || 1); renderFacturaCompra(); };
-            inputs[1].onchange = e => { facturaCompraItems[idx].costoUnitario = parseFloat(e.target.value) || 0; renderFacturaCompra(); };
+            inputs[1].onchange = e => {
+                const total = parseFloat(e.target.value);
+                const cant = Math.max(1, Number(facturaCompraItems[idx].cant) || 1);
+                if (!isNaN(total) && total >= 0) facturaCompraItems[idx].costoUnitario = Math.round(total / cant * 100) / 100;
+                renderFacturaCompra();
+            };
+            inputs[2].onchange = e => { facturaCompraItems[idx].costoUnitario = parseFloat(e.target.value) || 0; renderFacturaCompra(); };
             frag.appendChild(div);
         });
         contenedor.innerHTML = '';
@@ -5794,6 +5910,7 @@ function renderFacturaCompra() {
     const total = compraTotalFactura();
     if ($('compra-subtotal')) $('compra-subtotal').innerText = money(sub);
     if ($('total-factura-compra')) $('total-factura-compra').innerText = money(total);
+    guardarBorradorCompra();
 }
 
 function renderCompraPaso2() {
@@ -5823,6 +5940,7 @@ function renderCompraPaso2() {
             <div class="flex justify-between text-emerald-600"><span>Sugerido +${Math.round(compraMargenPct * 100)}%</span><span class="font-bold">${money(c.sugerido)}</span></div>
         </div>`;
     }).join('');
+    guardarBorradorCompra();
 }
 
 function renderCompraPaso3() {
@@ -5969,6 +6087,33 @@ function guardarFacturaCompraFinal() {
         item.precioVentaFinal = preciosMap[String(item.id)];
     });
 
+    // Si se está editando una factura ya guardada: primero revertir lo que la
+    // original había sumado al inventario (con la misma validación que al eliminarla).
+    let idxTxEdit = -1;
+    if (compraEditTxId) {
+        idxTxEdit = transacciones.findIndex(x => x.id === compraEditTxId);
+        if (idxTxEdit === -1) compraEditTxId = null;
+    }
+    if (idxTxEdit !== -1) {
+        const tAnt = transacciones[idxTxEdit];
+        const porProd = new Map();
+        (tAnt.itemsCompra || []).forEach(item => {
+            const clave = String(item.id);
+            porProd.set(clave, (porProd.get(clave) || 0) + Math.max(0, Number(item.cant) || 0));
+        });
+        for (const [idProd, cantAnt] of porProd) {
+            const prod = productos.find(x => String(x.id) === String(idProd));
+            if (prod && (Number(prod.stock) || 0) < cantAnt) {
+                alert('No se puede guardar la edición: ' + prod.nombre + ' tiene ' + (Number(prod.stock) || 0) + ' en stock y la factura original sumó ' + cantAnt + '. Revisa las ventas o ajusta el inventario primero.');
+                return;
+            }
+        }
+        (tAnt.itemsCompra || []).forEach(item => {
+            const prod = productos.find(x => String(x.id) === String(item.id));
+            if (prod) prod.stock = Math.max(0, (Number(prod.stock) || 0) - Math.max(0, Number(item.cant) || 0));
+        });
+    }
+
     facturaCompraItems.forEach(item => {
         const prod = productos.find(x => String(x.id) === String(item.id));
         if (!prod) return;
@@ -5990,8 +6135,8 @@ function guardarFacturaCompraFinal() {
     if (folio) descParts.push('Folio ' + folio);
     descParts.push(`(${facturaCompraItems.length} art.)`);
 
-    transacciones.unshift({
-        id: generarIdUnico('trx'),
+    const nuevoTx = {
+        id: idxTxEdit !== -1 ? compraEditTxId : generarIdUnico('trx'),
         tipo: 'Gasto',
         categoria: 'Compra de mercancía',
         fechaStr: fechaInput,
@@ -6009,14 +6154,20 @@ function guardarFacturaCompraFinal() {
         fleteMonto: compraFleteMonto(),
         metodoPago: compraMetodoPago,
         itemsCompra: facturaCompraItems.map(i => ({ ...i }))
-    });
+    };
+    if (idxTxEdit !== -1) transacciones[idxTxEdit] = nuevoTx;
+    else transacciones.unshift(nuevoTx);
+    borrarBorradorCompra();
+    compraEditTxId = null;
 
     guardarTodo();
     cerrarModal('modal-compra');
     renderTransacciones();
     renderInventario();
     renderVenta();
-    alert('¡Compra guardada!\nInventario y costos actualizados.\nPrecios de venta aplicados.' + (compraMetodoPago === 'Tarjeta' ? '\nPagada con tarjeta: no se descontó de "En caja".' : ''));
+    alert(idxTxEdit !== -1
+        ? '¡Factura actualizada!\nInventario y costos actualizados con los cambios.'
+        : '¡Compra guardada!\nInventario y costos actualizados.\nPrecios de venta aplicados.' + (compraMetodoPago === 'Tarjeta' ? '\nPagada con tarjeta: no se descontó de "En caja".' : ''));
 }
 
 // -------------------- TRANSACCIONES --------------------
@@ -6179,6 +6330,8 @@ function abrirDetalleVenta(id) {
     if (_h) container.innerHTML = _h;
     const btnEd = $('btn-editar-ticket');
     if (btnEd) btnEd.classList.toggle('hidden', !(t.tipo === 'Venta' && Array.isArray(t.items)));
+    const btnFac = $('btn-editar-factura');
+    if (btnFac) btnFac.classList.toggle('hidden', !Array.isArray(t.itemsCompra));
     $('modal-detalle-venta').classList.remove('hidden');
 }
 
@@ -9139,7 +9292,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-11-30-b';
+const APP_BUILD = '2026-12-06-a';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

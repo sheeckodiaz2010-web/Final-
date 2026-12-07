@@ -8011,6 +8011,28 @@ async function enviarPaquetesImpresora(paquetes, desde, opciones) {
 const padRight = (s, len) => { s = String(s); return s.length >= len ? s.slice(0, len) : s + ' '.repeat(len - s.length); };
 const padLeft = (s, len) => { s = String(s); return s.length >= len ? s.slice(-len) : ' '.repeat(len - s.length) + s; };
 
+// QR del catálogo en el ticket de venta (ESC/POS GS ( k, modelo 2, corrección M).
+// La URL también se imprime en texto por si la impresora no soporta QR.
+const CATALOGO_URL_QR = 'https://sheeckodiaz2010-web.github.io/Catalago/';
+function comandosQrCatalogo() {
+    const datos = new TextEncoder().encode(CATALOGO_URL_QR);
+    const out = [];
+    const gs = (fn, extra) => {
+        const cuerpo = [0x31, fn].concat(extra || []);
+        return new Uint8Array([0x1D, 0x28, 0x6B, cuerpo.length & 0xFF, (cuerpo.length >> 8) & 0xFF].concat(cuerpo));
+    };
+    out.push(gs(0x41, [0x32]));          // Modelo 2
+    out.push(gs(0x43, [0x06]));          // Tamaño del módulo: 6
+    out.push(gs(0x45, [0x31]));          // Corrección de errores M (15%)
+    const largoGuardar = datos.length + 3; // cn + fn + m + datos
+    const guardar = new Uint8Array(8 + datos.length);
+    guardar.set([0x1D, 0x28, 0x6B, largoGuardar & 0xFF, (largoGuardar >> 8) & 0xFF, 0x31, 0x50, 0x30], 0);
+    guardar.set(datos, 8);
+    out.push(guardar);
+    out.push(gs(0x51, [0x30]));          // Imprimir QR
+    return out;
+}
+
 async function enviarImpresionTicketESC_POS(t, opciones) {
     const encoder = new TextEncoder();
     const enc = (s) => encoder.encode(limpiarTxt(s));
@@ -8119,6 +8141,14 @@ async function enviarImpresionTicketESC_POS(t, opciones) {
     cmds.push(enc(`\n\n`));
     cmds.push(new Uint8Array([0x1B, 0x61, 0x01]));
     cmds.push(enc(`${configTicket.pie}\n`));
+    if (t.tipo === 'Venta') {
+        cmds.push(enc(`\n`));
+        cmds.push(enc(`CATALOGO DIGAR DIGITAL\n`));
+        comandosQrCatalogo().forEach(c => cmds.push(c));
+        cmds.push(enc(`\nEscanea para ver el catalogo\n`));
+        cmds.push(enc(`sheeckodiaz2010-web.github.io\n`));
+        cmds.push(enc(`/Catalago/\n`));
+    }
     cmds.push(enc(`\n\n\n`));
 
     await enviarComandosImpresora(cmds, opciones);
@@ -9292,7 +9322,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-06-a';
+const APP_BUILD = '2026-12-07-a';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

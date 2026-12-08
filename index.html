@@ -486,6 +486,30 @@ body{animation:none!important}
         <!-- VISTA ESTADÍSTICAS -->
         <div id="vista-estadisticas" class="hidden space-y-3">
             <h2 class="text-lg font-bold">Estadísticas</h2>
+            <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-3">
+                <div class="flex items-center gap-2">
+                    <span class="text-lg">💰</span>
+                    <h3 class="font-bold text-base text-gray-800">Mi ganancia</h3>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="space-y-1">
+                        <label class="text-[10px] font-semibold text-gray-500">De</label>
+                        <input type="date" id="gan-desde" onchange="renderMiGanancia()" class="w-full p-2.5 bg-gray-50 border rounded-xl text-xs font-semibold">
+                    </div>
+                    <div class="space-y-1">
+                        <label class="text-[10px] font-semibold text-gray-500">A</label>
+                        <input type="date" id="gan-hasta" onchange="renderMiGanancia()" class="w-full p-2.5 bg-gray-50 border rounded-xl text-xs font-semibold">
+                    </div>
+                </div>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between"><span class="text-gray-500">Ventas (<span id="gan-ordenes">0</span> órdenes)</span><span class="font-bold text-emerald-600" id="gan-ventas">$0.00</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">Ganancia</span><span class="font-bold text-blue-600" id="gan-ganancia">$0.00</span></div>
+                </div>
+                <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center">
+                    <div class="text-xs font-bold text-emerald-700">PUEDES AGARRAR</div>
+                    <div class="text-2xl font-black text-emerald-600" id="gan-agarrar">$0.00</div>
+                </div>
+            </div>
             <div class="bg-white p-3 rounded-2xl border border-gray-200 shadow-sm">
                 <div class="text-xs font-semibold text-gray-500 mb-2">Período</div>
                 <div class="grid grid-cols-4 gap-1.5 text-[10px] font-bold">
@@ -8616,6 +8640,39 @@ function renderEstadisticas() {
             </div>`;
         });
     }
+    renderMiGanancia();
+}
+
+// Lunes de la semana actual (la semana empieza el lunes)
+function lunesDeEstaSemana() {
+    const d = new Date();
+    const dia = d.getDay(); // 0 domingo .. 6 sábado
+    d.setDate(d.getDate() - (dia === 0 ? 6 : dia - 1));
+    return fechaLocal(d);
+}
+
+// Apartado "Mi ganancia": ventas y ganancia del rango de fechas elegido.
+function renderMiGanancia() {
+    const desdeEl = $('gan-desde'), hastaEl = $('gan-hasta');
+    if (!desdeEl || !hastaEl) return;
+    if (!desdeEl.value) desdeEl.value = lunesDeEstaSemana();
+    if (!hastaEl.value) hastaEl.value = hoy();
+    let desde = desdeEl.value, hasta = hastaEl.value;
+    if (desde > hasta) { const t = desde; desde = hasta; hasta = t; desdeEl.value = desde; hastaEl.value = hasta; }
+    let ventas = 0, ganancia = 0, ordenes = 0;
+    transacciones.forEach(t => {
+        const f = t.fechaStr || '';
+        if (f < desde || f > hasta) return;
+        if (t.tipo === 'Venta') {
+            ventas += Number(t.monto) || 0;
+            ganancia += Number(t.ganancia) || 0;
+            ordenes++;
+        }
+    });
+    $('gan-ventas').innerText = money(ventas);
+    $('gan-ordenes').innerText = ordenes;
+    $('gan-ganancia').innerText = money(ganancia);
+    $('gan-agarrar').innerText = money(ganancia);
 }
 
 // -------------------- RESPALDO --------------------
@@ -9322,7 +9379,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-07-a';
+const APP_BUILD = '2026-12-07-b';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

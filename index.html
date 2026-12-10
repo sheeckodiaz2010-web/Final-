@@ -608,6 +608,7 @@ body{animation:none!important}
                 <button type="button" onclick="invIniciarOContinuar()" class="bg-gray-900 text-white font-bold py-3 rounded-xl text-sm shadow-sm" style="min-height:48px">📋 Hacer inventario</button>
                 <button type="button" onclick="exportarInventarioCSV()" class="bg-white border border-gray-200 text-gray-800 font-bold py-3 rounded-xl text-sm shadow-sm" style="min-height:48px">📊 Exportar a Sheets</button>
             </div>
+            <button type="button" onclick="cambiarVista('pedido')" class="w-full bg-emerald-600 text-white font-bold py-3 rounded-xl text-sm shadow-sm mt-2" style="min-height:48px">📋 Inventario para pedir</button>
 
             <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2">
                 <div class="text-center">
@@ -627,6 +628,74 @@ body{animation:none!important}
             <div id="lista-inventario" class="space-y-2"></div>
         </div>
 
+
+        <style>
+        #pedido-print { display: none; }
+        @media print {
+            @page { size: letter; margin: 10mm; }
+            body * { visibility: hidden !important; }
+            #pedido-print, #pedido-print * { visibility: visible !important; }
+            #pedido-print { display: block !important; position: absolute; left: 0; top: 0; width: 100%; color: #111827; font-family: Arial, Helvetica, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            #pedido-print .pp-title { font-size: 26px; font-weight: 900; }
+            #pedido-print .pp-sub { font-size: 12px; color: #6b7280; margin: 2px 0 4px; }
+            #pedido-print .pp-rule { border: none; border-top: 3px solid #10b981; margin: 4px 0 10px; }
+            #pedido-print .pp-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+            #pedido-print .pp-table th { background: #1e293b; color: #fff; padding: 6px 6px; text-align: center; font-size: 11px; }
+            #pedido-print .pp-table th:first-child { text-align: left; }
+            #pedido-print .pp-table td { padding: 5px 6px; border-bottom: 1px solid #d1d5db; text-align: center; }
+            #pedido-print .pp-table td:first-child { text-align: left; }
+            #pedido-print .pp-table tr:nth-child(even) td { background: #f6f7fa; }
+            #pedido-print .pp-table tr.pp-total td { background: #dcfce7 !important; font-weight: 900; border-top: 2px solid #1e293b; }
+            #pedido-print .pp-resumen { font-size: 14px; font-weight: 900; margin-top: 12px; }
+            #pedido-print .pp-foot { font-size: 12px; margin-top: 10px; }
+            #pedido-print .pp-leyenda { font-size: 11px; color: #6b7280; margin-top: 8px; }
+        }
+        </style>
+        <!-- VISTA PEDIDO -->
+        <div id="vista-pedido" class="hidden space-y-3">
+            <div class="flex justify-between items-center gap-2">
+                <button type="button" onclick="cambiarVista('productos')" class="text-xs font-bold text-blue-700 bg-white border border-gray-200 rounded-xl px-3 py-2 shrink-0">← Inventario</button>
+                <h2 class="text-lg font-bold text-center flex-1">📋 Para pedir</h2>
+                <button type="button" onclick="pedidoImprimir()" class="bg-gray-900 text-white font-bold px-3 py-2 rounded-xl text-xs shadow-sm shrink-0">🖨️ Imprimir / PDF</button>
+            </div>
+            <div class="bg-white p-3 rounded-2xl border border-gray-200 shadow-sm">
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div><div class="text-[10px] font-bold text-gray-400">PRODUCTOS</div><div class="text-xl font-black" id="ped-kpi-n">0</div></div>
+                    <div><div class="text-[10px] font-bold text-gray-400">PIEZAS</div><div class="text-xl font-black" id="ped-kpi-piezas">0</div></div>
+                    <div><div class="text-[10px] font-bold text-gray-400">TOTAL A PAGAR</div><div class="text-xl font-black text-emerald-700" id="ped-kpi-pagar">$0.00</div></div>
+                </div>
+                <div class="grid grid-cols-2 gap-2 text-center mt-2 pt-2 border-t">
+                    <div><div class="text-[10px] font-bold text-gray-400">TOTAL VENTA</div><div class="text-lg font-black" id="ped-kpi-venta">$0.00</div></div>
+                    <div><div class="text-[10px] font-bold text-gray-400">GANANCIA ESP.</div><div class="text-lg font-black text-blue-700" id="ped-kpi-ganancia">$0.00</div></div>
+                </div>
+                <p class="text-[11px] text-gray-500 mt-2 text-center">Palomea productos abajo para agregarlos al pedido. Las piezas empiezan en 0: escribe cuántas quieres. Total a pagar = piezas × último costo.</p>
+            </div>
+            <div class="flex gap-2">
+                <button type="button" onclick="pedidoLimpiar()" class="flex-1 bg-white border border-gray-200 text-gray-700 font-bold py-2.5 rounded-xl text-xs">Limpiar selección</button>
+            </div>
+            <div id="pedido-aviso" class="hidden text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2"></div>
+            <h3 class="font-bold text-sm pt-1">🧾 Pedido</h3>
+            <div id="pedido-lista"></div>
+            <h3 class="font-bold text-sm pt-1">📦 Inventario <span class="text-gray-400 font-semibold" id="pedido-total-inv"></span></h3>
+            <div class="relative">
+                <input autocomplete="off" type="search" id="pedido-buscador" placeholder="Buscar producto..." oninput="renderPedidoInventario()" class="w-full pl-4 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-blue-600 shadow-sm">
+            </div>
+            <div id="pedido-inventario"></div>
+        </div>
+        <!-- Hoja para imprimir (solo se ve al imprimir) -->
+        <div id="pedido-print">
+            <div class="pp-title">DIGAR</div>
+            <div class="pp-sub">Inventario para pedir · <span id="pp-fecha"></span></div>
+            <hr class="pp-rule">
+            <table class="pp-table">
+                <thead><tr><th>Producto</th><th>Últ. costo</th><th>Precio venta</th><th>Margen</th><th>Stock</th><th>Rotación</th><th>Piezas</th><th>Total a pagar</th><th>Total venta</th></tr></thead>
+                <tbody id="pp-body"></tbody>
+            </table>
+            <div class="pp-resumen" id="pp-resumen"></div>
+            <div class="pp-leyenda">Rotación según ventas últimos 30 días: ALTA 60+ uds · MEDIA 15–59 · BAJA menos de 15 · Margen = (precio − costo) ÷ precio</div>
+            <div class="pp-foot">Notas: _________________________________________________________________</div>
+            <div class="pp-foot">Fecha: ______ / ______ / ______</div>
+        </div>
         <!-- VISTA CONTEO INVENTARIO -->
         <div id="vista-conteo" class="hidden space-y-3">
             <div class="flex justify-between items-center">
@@ -1303,6 +1372,34 @@ body{animation:none!important}
                 <div id="calc-res" style="font-size:34px;font-weight:800;color:#111827;line-height:1.2;word-break:break-all;">0</div>
             </div>
             <div id="calc-teclas" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px;"></div>
+        </div>
+    </div>
+
+    <!-- Modal checklist camioneta (cada 3 días, bloquea hasta completar) -->
+    <div id="modal-camioneta" class="fixed inset-0 bg-black/70 z-[9998] hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-5 w-full max-w-md space-y-3 max-h-[92vh] overflow-y-auto">
+            <div class="text-center border-b pb-2">
+                <h3 class="font-bold text-lg">🚐 Revisión de la camioneta</h3>
+                <p class="text-xs text-gray-500 mt-1">Hoy toca — se revisa cada 3 días. Márcalo todo para seguir vendiendo.</p>
+                <p id="camioneta-ultima" class="text-xs text-gray-400 mt-1"></p>
+            </div>
+            <label class="flex items-center gap-3 p-4 rounded-2xl border border-gray-200 bg-gray-50 active:bg-gray-100">
+                <input id="cam-neumaticos" type="checkbox" onchange="_camionetaActualizarBoton()" class="w-6 h-6 accent-green-600 flex-none">
+                <span><span class="font-bold text-base block">🛞 Neumáticos</span><span class="text-xs text-gray-500">Presión 35 psi (38/43 cargada) y que no se vean lisos</span></span>
+            </label>
+            <label class="flex items-center gap-3 p-4 rounded-2xl border border-gray-200 bg-gray-50 active:bg-gray-100">
+                <input id="cam-agua" type="checkbox" onchange="_camionetaActualizarBoton()" class="w-6 h-6 accent-green-600 flex-none">
+                <span><span class="font-bold text-base block">💧 Agua</span><span class="text-xs text-gray-500">Radiador y limpiaparabrisas</span></span>
+            </label>
+            <label class="flex items-center gap-3 p-4 rounded-2xl border border-gray-200 bg-gray-50 active:bg-gray-100">
+                <input id="cam-aceite" type="checkbox" onchange="_camionetaActualizarBoton()" class="w-6 h-6 accent-green-600 flex-none">
+                <span><span class="font-bold text-base block">🛢️ Aceite</span><span class="text-xs text-gray-500">Nivel entre las marcas</span></span>
+            </label>
+            <label class="flex items-center gap-3 p-4 rounded-2xl border border-gray-200 bg-gray-50 active:bg-gray-100">
+                <input id="cam-luces" type="checkbox" onchange="_camionetaActualizarBoton()" class="w-6 h-6 accent-green-600 flex-none">
+                <span><span class="font-bold text-base block">💡 Luces</span><span class="text-xs text-gray-500">Delanteras y traseras, que prendan las dos</span></span>
+            </label>
+            <button id="camioneta-listo" onclick="camionetaCompletar()" disabled class="w-full bg-green-600 disabled:bg-gray-300 text-white font-bold py-4 rounded-2xl text-base">✅ Ya revisé todo</button>
         </div>
     </div>
 
@@ -3904,11 +4001,11 @@ function cambiarVista(v) {
     // LITE: al salir de Clientes el GPS se apaga de inmediato (antes solo lo paraba el observador o el temporizador).
     if (v !== 'clientes') { try { detenerGpsMapa(); _mapaVisible = false; } catch (e) {} }
     if (v === 'inicio' && typeof modoBotones === 'function' && !modoBotones()) v = 'clientes';
-    const vistas = ['inicio', 'clientes', 'venta', 'productos', 'conteo', 'transacciones', 'mas', 'estadisticas', 'promos', 'ganancia'];
+    const vistas = ['inicio', 'clientes', 'venta', 'productos', 'conteo', 'transacciones', 'mas', 'estadisticas', 'promos', 'ganancia', 'pedido'];
     // Al pasar a otra pantalla se borra lo escrito en los buscadores principales
     const _vPrev = vistas.find(x => { const e = $(`vista-${x}`); return e && !e.classList.contains('hidden'); });
     if (_vPrev && _vPrev !== v) {
-        ['buscador-clientes', 'buscador-venta', 'buscador-inventario', 'buscador-conteo'].forEach(id => { const i = $(id); if (i) i.value = ''; });
+        ['buscador-clientes', 'buscador-venta', 'buscador-inventario', 'buscador-conteo', 'pedido-buscador'].forEach(id => { const i = $(id); if (i) i.value = ''; });
         try { invConteoBusqueda = ''; } catch (e) {}
         try { toggleLimpiarBuscadorVenta(); } catch (e) {}
     }
@@ -3923,7 +4020,7 @@ function cambiarVista(v) {
     });
 
     // Estadísticas y Mi ganancia se abren desde Más; resaltar Más
-    const navKey = (v === 'estadisticas' || v === 'ganancia') ? 'mas' : (v === 'conteo' ? 'productos' : v);
+    const navKey = (v === 'estadisticas' || v === 'ganancia') ? 'mas' : ((v === 'conteo' || v === 'pedido') ? 'productos' : v);
     const vistaActiva = $(`vista-${v}`);
     const navActivo = $(`nav-${navKey}`);
     if (vistaActiva) vistaActiva.classList.remove('hidden');
@@ -3932,13 +4029,14 @@ function cambiarVista(v) {
         navActivo.classList.remove('text-gray-700', 'font-medium');
     }
 
-    const labels = { inicio: 'Inicio', clientes: 'Clientes', mas: 'Ajustes', venta: 'Ventas', productos: 'Inventario', conteo: 'Conteo físico', estadisticas: 'Estadísticas', promos: 'Promociones', ganancia: 'Mi ganancia' };
+    const labels = { inicio: 'Inicio', clientes: 'Clientes', mas: 'Ajustes', venta: 'Ventas', productos: 'Inventario', conteo: 'Conteo físico', estadisticas: 'Estadísticas', promos: 'Promociones', ganancia: 'Mi ganancia', pedido: 'Para pedir' };
     $('txt-modo').innerText = labels[v] || (v.charAt(0).toUpperCase() + v.slice(1));
 
     if (v === 'clientes') renderListaClientesInicio();
     if (v === 'venta') renderVenta();
     if (v === 'productos') { renderInventario(); invPintarBannerSesion(); }
     if (v === 'conteo') invRenderConteo();
+    if (v === 'pedido') renderPedido();
     if (v === 'transacciones') { limiteTrans = 80; inicializarFiltrosFechas(); renderTransacciones(); }
     if (v === 'mas') { actualizarContadorClientesUI(); actualizarBadgeCreditos(); }
     if (v === 'estadisticas') renderEstadisticas();
@@ -6241,6 +6339,15 @@ function guardarTransaccionManual() {
     const desc = $('trans-desc').value || categoriaTransaccionSeleccionada;
     const fechaInput = $('trans-fecha-input').value || hoy();
 
+    // Aviso al sacar dinero para ti: si pasa de tu ganancia, lo demás es de la empresa
+    if (tipo === 'Gasto' && categoriaTransaccionSeleccionada === 'Para mí') {
+        const disp = disponibleParaAgarrar(fechaInput);
+        if (monto > disp) {
+            const exceso = monto - disp;
+            if (!confirm(`De tu ganancia en esa semana te quedan ${money(disp)}.\nSi sacas ${money(monto)}, ${money(exceso)} salen de dinero de la empresa (para resurtir).\n¿Seguro que lo sacas?`)) return;
+        }
+    }
+
     transacciones.unshift({
         id: generarIdUnico('trx'),
         tipo,
@@ -8529,6 +8636,162 @@ async function procesarImprimirInventario() {
     await enviarComandosImpresora(cmds);
 }
 
+
+// -------------------- INVENTARIO PARA PEDIR --------------------
+// Igual que la hoja de Sheets: todo el inventario con casilla; al palomear,
+// el producto pasa al Pedido. Las piezas empiezan en 0 y las elige Sergio;
+// el total a pagar es piezas x último costo. La selección y las piezas se
+// guardan en el teléfono y sobreviven al bloqueo por inactividad.
+const PEDIDO_SEL_KEY = 'digar_pedido_sel';
+const PEDIDO_PIEZAS_KEY = 'digar_pedido_piezas';
+let pedidoSel = {};
+let pedidoPiezas = {};
+let pedidoCache30 = null;
+try { pedidoSel = JSON.parse(localStorage.getItem(PEDIDO_SEL_KEY) || '{}') || {}; } catch (e) { pedidoSel = {}; }
+try { pedidoPiezas = JSON.parse(localStorage.getItem(PEDIDO_PIEZAS_KEY) || '{}') || {}; } catch (e) { pedidoPiezas = {}; }
+function pedidoGuardar() { try { localStorage.setItem(PEDIDO_SEL_KEY, JSON.stringify(pedidoSel)); localStorage.setItem(PEDIDO_PIEZAS_KEY, JSON.stringify(pedidoPiezas)); } catch (e) {} }
+// Unidades vendidas por producto en los últimos 30 días (por id, y por nombre si el id ya no existe).
+function pedidoVendidas30() {
+    const porId = {};
+    const porNombre = {};
+    const ids = {};
+    productos.forEach(p => { ids[String(p.id)] = true; });
+    const hoyStr = fechaLocal();
+    const corte = new Date(hoyStr + 'T12:00:00'); corte.setDate(corte.getDate() - 29);
+    const corteStr = fechaLocal(corte);
+    (transacciones || []).forEach(t => {
+        if (!t || t.tipo !== 'Venta') return;
+        const f = t.fechaStr || '';
+        if (!f || f < corteStr || f > hoyStr) return;
+        (t.items || []).forEach(it => {
+            const c = Number(it.cant) || 0; if (!c) return;
+            const idStr = String(it.id);
+            if (ids[idStr]) { porId[idStr] = (porId[idStr] || 0) + c; }
+            else { const n = String(it.nombre || '').trim().toLowerCase(); if (n) porNombre[n] = (porNombre[n] || 0) + c; }
+        });
+    });
+    const res = {};
+    productos.forEach(p => {
+        const idStr = String(p.id);
+        let u = porId[idStr];
+        if (u == null) u = porNombre[String(p.nombre || '').trim().toLowerCase()] || 0;
+        res[idStr] = u;
+    });
+    return res;
+}
+function pedidoRotacion(u) { return u >= 60 ? 'ALTA' : (u >= 15 ? 'MEDIA' : 'BAJA'); }
+function pedidoRotacionClase(u) { const r = pedidoRotacion(u); return r === 'ALTA' ? 'text-emerald-700' : (r === 'MEDIA' ? 'text-amber-700' : 'text-gray-500'); }
+// Sugerido de referencia: stock 15 días + 25% extra - stock actual.
+function pedidoSugerido(u, stock) { return Math.max(0, Math.ceil((u / 30) * 15 * 1.25) - (Number(stock) || 0)); }
+// Margen como en la hoja de Sheets: (precio - costo) / precio.
+function pedidoMargenPct(p) { const c = Number(p.costo) || 0, pr = Number(p.precio) || 0; if (c <= 0 || pr <= 0) return null; return (pr - c) / pr * 100; }
+function pedidoMargenHtml(p) {
+    const m = pedidoMargenPct(p);
+    if (m === null) return '<span class="text-gray-400">—</span>';
+    const cls = m >= 20 ? 'text-emerald-700' : (m >= 10 ? 'text-amber-700' : 'text-red-600');
+    return '<span class="font-bold ' + cls + '">' + Math.round(m) + '%</span>';
+}
+function pedidoMargenTxt(p) { const m = pedidoMargenPct(p); return m === null ? '—' : Math.round(m) + '%'; }
+function pedidoSelList() { return productos.filter(p => pedidoSel[String(p.id)]); }
+function pedidoTotales() {
+    const sel = pedidoSelList();
+    let piezas = 0, pagar = 0, venta = 0;
+    sel.forEach(p => {
+        const n = Number(pedidoPiezas[String(p.id)]) || 0;
+        piezas += n; pagar += n * (Number(p.costo) || 0); venta += n * (Number(p.precio) || 0);
+    });
+    return { n: sel.length, piezas, pagar, venta, ganancia: venta - pagar };
+}
+function pedidoToggle(id, on) {
+    if (on) pedidoSel[id] = true; else { delete pedidoSel[id]; delete pedidoPiezas[id]; }
+    pedidoGuardar();
+    renderPedidoLista();
+}
+function pedidoSetPiezas(id, val) {
+    const n = Math.max(0, Math.floor(Number(val) || 0));
+    if (n > 0) pedidoPiezas[id] = n; else delete pedidoPiezas[id];
+    pedidoGuardar();
+    renderPedidoLista();
+}
+function pedidoLimpiar() {
+    pedidoSel = {}; pedidoPiezas = {};
+    pedidoGuardar();
+    renderPedidoLista();
+    renderPedidoInventario();
+}
+function pedidoImprimir() {
+    if (!pedidoSelList().length) {
+        const a = $('pedido-aviso');
+        a.innerText = 'Palomea al menos un producto para imprimir el pedido.';
+        a.classList.remove('hidden');
+        return;
+    }
+    $('pedido-aviso').classList.add('hidden');
+    renderPedidoLista();
+    setTimeout(() => window.print(), 50);
+}
+function renderPedido() {
+    pedidoCache30 = pedidoVendidas30();
+    renderPedidoLista();
+    renderPedidoInventario();
+}
+function renderPedidoLista() {
+    const sel = pedidoSelList();
+    const t = pedidoTotales();
+    $('ped-kpi-n').innerText = t.n;
+    $('ped-kpi-piezas').innerText = t.piezas;
+    $('ped-kpi-pagar').innerText = money(t.pagar);
+    $('ped-kpi-venta').innerText = money(t.venta);
+    $('ped-kpi-ganancia').innerText = money(t.ganancia);
+    if (sel.length) $('pedido-aviso').classList.add('hidden');
+    const cont = $('pedido-lista');
+    if (!sel.length) {
+        cont.innerHTML = '<div class="bg-white p-4 rounded-2xl border border-gray-200 text-center text-sm text-gray-500">Aún no hay productos palomeados.<br>Palomea productos en Inventario para agregarlos al pedido.</div>';
+    } else {
+        let h = '<div class="overflow-x-auto bg-white rounded-2xl border border-gray-200 shadow-sm"><table class="w-full text-xs" style="min-width:660px"><thead><tr class="bg-slate-800 text-white"><th class="p-2 text-left">Producto</th><th class="p-2 text-right">Costo</th><th class="p-2 text-right">Precio</th><th class="p-2 text-right">Margen</th><th class="p-2 text-right">Stock</th><th class="p-2 text-center">Rotación</th><th class="p-2 text-center">Piezas</th><th class="p-2 text-right">Total a pagar</th></tr></thead><tbody>';
+        sel.forEach(p => {
+            const id = String(p.id);
+            const n = Number(pedidoPiezas[id]) || 0;
+            const u = (pedidoCache30 || {})[id] || 0;
+            h += '<tr class="border-t"><td class="p-2 font-bold">' + escHtml(p.nombre) + '</td><td class="p-2 text-right">' + money(p.costo || 0) + '</td><td class="p-2 text-right font-bold">' + money(p.precio) + '</td><td class="p-2 text-right">' + pedidoMargenHtml(p) + '</td><td class="p-2 text-right font-bold ' + ((Number(p.stock) || 0) === 0 ? 'text-red-600' : '') + '">' + (Number(p.stock) || 0) + '</td><td class="p-2 text-center font-bold ' + pedidoRotacionClase(u) + '">' + pedidoRotacion(u) + '</td><td class="p-2 text-center"><input type="number" inputmode="numeric" min="0" value="' + (n || '') + '" data-id="' + escHtml(id) + '" onchange="pedidoSetPiezas(this.dataset.id, this.value)" class="w-16 text-center border border-amber-300 bg-amber-50 rounded-lg py-1.5 font-bold" placeholder="0"></td><td class="p-2 text-right font-bold text-emerald-700">' + money(n * (Number(p.costo) || 0)) + '</td></tr>';
+        });
+        h += '</tbody></table></div>';
+        cont.innerHTML = h;
+    }
+    renderPedidoPrint();
+}
+function renderPedidoInventario() {
+    const q = ($('pedido-buscador') ? $('pedido-buscador').value : '').toLowerCase();
+    const cont = $('pedido-inventario');
+    const lista = productos.filter(p => !q || (p.nombre || '').toLowerCase().includes(q));
+    $('pedido-total-inv').innerText = '(' + lista.length + ' de ' + productos.length + ')';
+    if (!lista.length) { cont.innerHTML = '<div class="bg-white p-4 rounded-2xl border text-center text-sm text-gray-500">Sin resultados.</div>'; return; }
+    let h = '<div class="overflow-x-auto bg-white rounded-2xl border border-gray-200 shadow-sm"><table class="w-full text-xs" style="min-width:640px"><thead><tr class="bg-slate-800 text-white"><th class="p-2 text-center">✓</th><th class="p-2 text-left">Producto</th><th class="p-2 text-right">Costo</th><th class="p-2 text-right">Precio</th><th class="p-2 text-right">Margen</th><th class="p-2 text-right">Stock</th><th class="p-2 text-center">Rotación</th><th class="p-2 text-center">Sugerido</th></tr></thead><tbody>';
+    lista.forEach(p => {
+        const id = String(p.id);
+        const u = (pedidoCache30 || {})[id] || 0;
+        const sug = pedidoSugerido(u, p.stock);
+        const on = !!pedidoSel[id];
+        h += '<tr class="border-t"><td class="p-2 text-center"><input type="checkbox" data-id="' + escHtml(id) + '" ' + (on ? 'checked' : '') + ' onchange="pedidoToggle(this.dataset.id, this.checked)" class="w-5 h-5 accent-emerald-600"></td><td class="p-2 font-bold">' + escHtml(p.nombre) + '</td><td class="p-2 text-right">' + money(p.costo || 0) + '</td><td class="p-2 text-right font-bold">' + money(p.precio) + '</td><td class="p-2 text-right">' + pedidoMargenHtml(p) + '</td><td class="p-2 text-right font-bold ' + ((Number(p.stock) || 0) === 0 ? 'text-red-600' : '') + '">' + (Number(p.stock) || 0) + '</td><td class="p-2 text-center font-bold ' + pedidoRotacionClase(u) + '">' + pedidoRotacion(u) + '</td><td class="p-2 text-center font-bold">' + (sug || '—') + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    cont.innerHTML = h;
+}
+function renderPedidoPrint() {
+    const sel = pedidoSelList();
+    const t = pedidoTotales();
+    $('pp-fecha').innerText = fechaLocal();
+    let h = '';
+    sel.forEach(p => {
+        const id = String(p.id);
+        const n = Number(pedidoPiezas[id]) || 0;
+        const u = (pedidoCache30 || {})[id] || 0;
+        h += '<tr><td>' + escHtml(p.nombre) + '</td><td>' + money(p.costo || 0) + '</td><td>' + money(p.precio) + '</td><td>' + pedidoMargenTxt(p) + '</td><td>' + (Number(p.stock) || 0) + '</td><td>' + pedidoRotacion(u) + '</td><td>' + (n || '') + '</td><td>' + money(n * (Number(p.costo) || 0)) + '</td><td>' + money(n * (Number(p.precio) || 0)) + '</td></tr>';
+    });
+    h += '<tr class="pp-total"><td>TOTAL A PEDIR</td><td></td><td></td><td></td><td></td><td></td><td>' + t.piezas + ' uds</td><td>' + money(t.pagar) + '</td><td>' + money(t.venta) + '</td></tr>';
+    $('pp-body').innerHTML = h;
+    $('pp-resumen').innerText = 'Productos: ' + t.n + '  ·  Inversión aprox: ' + money(t.pagar) + '  ·  Ganancia esperada: ' + money(t.ganancia);
+}
 // -------------------- CONFIG TICKET --------------------
 function abrirConfigTicket() {
     $('config-ticket-nombre').value = configTicket.negocio || '';
@@ -8657,6 +8920,28 @@ function lunesDeEstaSemana() {
     const dia = d.getDay(); // 0 domingo .. 6 sábado
     d.setDate(d.getDate() - (dia === 0 ? 6 : dia - 1));
     return fechaLocal(d);
+}
+
+// Lunes de la semana que contiene la fecha dada
+function lunesDeSemana(fechaStr) {
+    const d = new Date(fechaStr + 'T00:00:00');
+    const dia = d.getDay(); // 0 domingo .. 6 sábado
+    d.setDate(d.getDate() - (dia === 0 ? 6 : dia - 1));
+    return fechaLocal(d);
+}
+
+// Lo que queda por agarrar en la semana de la fecha dada: ganancia menos tus
+// gastos (gasolina, dinero para ti...); la compra de mercancía no se resta.
+function disponibleParaAgarrar(hastaFechaStr) {
+    const desde = lunesDeSemana(hastaFechaStr);
+    let ganancia = 0, gastosMios = 0;
+    transacciones.forEach(t => {
+        const f = t.fechaStr || '';
+        if (f < desde || f > hastaFechaStr) return;
+        if (t.tipo === 'Venta') ganancia += Number(t.ganancia) || 0;
+        else if (t.tipo === 'Gasto' && t.categoria !== 'Compra' && t.categoria !== 'Compra de mercancía') gastosMios += Number(t.monto) || 0;
+    });
+    return Math.max(0, ganancia - gastosMios);
 }
 
 // Apartado "Mi ganancia": ventas y ganancia del rango de fechas elegido.
@@ -9006,6 +9291,7 @@ function ocultarLogin() {
     if (overlay) overlay.remove();
     verificarRecordatorioRespaldo();
     iniciarBloqueoInactividad();
+    verificarChecklistCamioneta();
 }
 
 // -------------------- BLOQUEO POR INACTIVIDAD (3 h) --------------------
@@ -9057,6 +9343,51 @@ function iniciarBloqueoInactividad() {
         if (Date.now() - _ultimaActividad >= INACTIVIDAD_MS) bloquearPorInactividad();
         else registrarActividad();
     });
+}
+
+// -------------------- CHECKLIST CAMIONETA (cada 3 días) --------------------
+// Al entrar en la mañana, si pasaron 3 días o más desde la última revisión,
+// aparece el checklist y no deja avanzar hasta marcar los 4 puntos.
+// Se guarda solo la fecha de la última revisión en el teléfono.
+const CAMIONETA_KEY = 'digar_camioneta_ultima';
+function _camionetaFechaHoy() {
+    const h = new Date();
+    return h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0');
+}
+function _camionetaDiasDesde() {
+    try {
+        const v = localStorage.getItem(CAMIONETA_KEY);
+        if (!v) return Infinity;
+        const u = new Date(v + 'T00:00:00');
+        if (isNaN(u.getTime())) return Infinity;
+        const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+        return Math.floor((hoy.getTime() - u.getTime()) / 86400000);
+    } catch (e) { return Infinity; }
+}
+function verificarChecklistCamioneta() {
+    if (_camionetaDiasDesde() < 3) return; // aún no tocan los 3 días
+    if (document.getElementById('pantalla-login')) return; // todavía no entra
+    const m = $('modal-camioneta');
+    if (!m) return;
+    const v = localStorage.getItem(CAMIONETA_KEY);
+    $('camioneta-ultima').innerText = v
+        ? 'Última revisión: ' + new Date(v + 'T00:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })
+        : 'Aún no hay ninguna revisión registrada.';
+    ['neumaticos', 'agua', 'aceite', 'luces'].forEach(function (k) { const c = $('cam-' + k); if (c) c.checked = false; });
+    _camionetaActualizarBoton();
+    m.classList.remove('hidden');
+}
+function _camionetaActualizarBoton() {
+    const ok = ['neumaticos', 'agua', 'aceite', 'luces'].every(function (k) { const c = $('cam-' + k); return !!(c && c.checked); });
+    const b = $('camioneta-listo');
+    if (b) b.disabled = !ok;
+}
+function camionetaCompletar() {
+    const ok = ['neumaticos', 'agua', 'aceite', 'luces'].every(function (k) { const c = $('cam-' + k); return !!(c && c.checked); });
+    if (!ok) return;
+    try { localStorage.setItem(CAMIONETA_KEY, _camionetaFechaHoy()); } catch (e) {}
+    const m = $('modal-camioneta');
+    if (m) m.classList.add('hidden');
 }
 
 // -------------------- HUELLA (WebAuthn) --------------------
@@ -9392,7 +9723,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-07-e';
+const APP_BUILD = '2026-12-10-b';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

@@ -8620,13 +8620,13 @@ async function procesarImprimirInventario() {
 
 
 // -------------------- INVENTARIO PARA PEDIR (archivo) --------------------
-// Al picarle al botón "Inventario para pedir", el POS genera el archivo
-// TAL CUAL (pestañas Inventario / Pedido, mismos colores, casillas, Piezas
-// en 0, totales en vivo, Imprimir / PDF tamaño carta) con el stock ACTUAL
-// del teléfono, siempre. El POS no escribe directo en Google Sheets, por
-// eso es un archivo: se comparte/descarga y se abre en el navegador o se
-// guarda como PDF. La columna Pedir queda vacía para que Sergio elija;
-// Cant. a pedir es solo sugerencia.
+// Al picarle al botón "Inventario para pedir", el POS genera un archivo
+// Excel REAL (.xlsx) TAL CUAL la hoja (pestañas Inventario / Pedido, mismos
+// colores, fórmulas, casilla Pedir, Piezas en 0, totales) con el stock
+// ACTUAL del teléfono, siempre. Al compartirlo, el teléfono ofrece Google
+// Sheets, que lo abre como hoja de cálculo. El POS no escribe directo en
+// Sheets, por eso es un archivo. La columna Pedir queda vacía para que
+// Sergio elija; Cant. a pedir es solo sugerencia.
 function pedidoVendidas30() {
     const porId = {};
     const porNombre = {};
@@ -8677,11 +8677,294 @@ async function _compartirArchivo(nombre, contenido, mime) {
     setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
     return true;
 }
+function _xlsxEsc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+let _CRC_TAB = null;
+function _xlsxCRC32(u8) {
+    if (!_CRC_TAB) {
+        _CRC_TAB = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+            let c = n;
+            for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+            _CRC_TAB[n] = c >>> 0;
+        }
+    }
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) crc = _CRC_TAB[(crc ^ u8[i]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function _xlsxZip(files) {
+    const enc = new TextEncoder();
+    const chunks = [];
+    const central = [];
+    let offset = 0;
+    const now = new Date();
+    const dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xFFFF;
+    const dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+    files.forEach(f => {
+        const nameB = enc.encode(f.name);
+        const dataB = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
+        const crc = _xlsxCRC32(dataB);
+        const lh = new Uint8Array(30 + nameB.length);
+        const dv = new DataView(lh.buffer);
+        dv.setUint32(0, 0x04034b50, true);
+        dv.setUint16(4, 20, true);
+        dv.setUint16(6, 0x0800, true);
+        dv.setUint16(8, 0, true);
+        dv.setUint16(10, dosTime, true);
+        dv.setUint16(12, dosDate, true);
+        dv.setUint32(14, crc, true);
+        dv.setUint32(18, dataB.length, true);
+        dv.setUint32(22, dataB.length, true);
+        dv.setUint16(26, nameB.length, true);
+        dv.setUint16(28, 0, true);
+        lh.set(nameB, 30);
+        chunks.push(lh, dataB);
+        const ch = new Uint8Array(46 + nameB.length);
+        const cv = new DataView(ch.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint16(12, dosTime, true);
+        cv.setUint16(14, dosDate, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, dataB.length, true);
+        cv.setUint32(24, dataB.length, true);
+        cv.setUint16(28, nameB.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+        ch.set(nameB, 46);
+        central.push(ch);
+        offset += lh.length + dataB.length;
+    });
+    const cdSize = central.reduce((a, c) => a + c.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+    const total = offset + cdSize + 22;
+    const out = new Uint8Array(total);
+    let p = 0;
+    chunks.forEach(c => { out.set(c, p); p += c.length; });
+    central.forEach(c => { out.set(c, p); p += c.length; });
+    out.set(eocd, p);
+    return out;
+}
+function _xlsxCol(n) {
+    let s = '';
+    while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+    return s;
+}
+function _xlsxCell(ref, kind, value, style) {
+    const s = (style === undefined || style === null) ? '' : ' s="' + style + '"';
+    if (kind === 's') return '<c r="' + ref + '"' + s + ' t="inlineStr"><is><t>' + _xlsxEsc(value) + '</t></is></c>';
+    if (kind === 'n') return '<c r="' + ref + '"' + s + '><v>' + value + '</v></c>';
+    const t = (value.t === 'str') ? ' t="str"' : '';
+    const v = (value.v === undefined || value.v === null) ? '' : '<v>' + _xlsxEsc(value.v) + '</v>';
+    return '<c r="' + ref + '"' + s + t + '><f>' + _xlsxEsc(value.f) + '</f>' + v + '</c>';
+}
+function _xlsxStylesXml() {
+    const numFmts = [[165, '"$"#,##0.00'], [166, '0.0%'], [167, '#,##0']];
+    const fonts = [
+        {}, { b: 1 }, { b: 1, c: 'FFFFFFFF' }, { b: 1, c: 'FF15803D' },
+        { b: 1, c: 'FFB45309' }, { b: 1, c: 'FFDC2626' }, { b: 1, c: 'FF1D4ED8' },
+        { c: 'FF6B7280' }, { b: 1, c: 'FF9CA3AF', sz: 10 }, { b: 1, sz: 14 },
+        { b: 1, c: 'FF6B7280' }, { b: 1, c: 'FF15803D', sz: 14 }, { b: 1, c: 'FF1D4ED8', sz: 14 }
+    ];
+    const fills = [
+        { p: 'none' }, { p: 'gray125' }, { p: 'solid', c: 'FF1E293B' },
+        { p: 'solid', c: 'FFDCFCE7' }, { p: 'solid', c: 'FFFEF3C7' },
+        { p: 'solid', c: 'FFF3F4F6' }, { p: 'solid', c: 'FFFEF9C3' }
+    ];
+    const xfs = [
+        [0, 0, 0, null], [0, 2, 2, 'center'], [0, 2, 2, 'left'],
+        [165, 0, 0, 'right'], [165, 1, 0, 'right'], [165, 3, 0, 'right'], [165, 6, 0, 'right'],
+        [166, 0, 0, 'right'], [166, 3, 0, 'right'], [166, 4, 0, 'right'], [166, 5, 0, 'right'],
+        [167, 0, 0, 'right'], [167, 1, 0, 'right'], [167, 5, 0, 'right'],
+        [0, 1, 0, 'left'], [0, 3, 3, 'center'], [0, 4, 4, 'center'], [0, 10, 5, 'center'],
+        [167, 1, 6, 'center'], [0, 8, 0, 'center'], [167, 9, 0, 'center'],
+        [165, 11, 0, 'center'], [165, 9, 0, 'center'], [165, 12, 0, 'center'],
+        [0, 9, 0, 'left'], [0, 7, 0, 'left'], [0, 0, 0, 'left'], [0, 0, 0, 'center'],
+        [167, 4, 0, 'right']
+    ];
+    const fontsXml = fonts.map(f => {
+        let x = '<font><name val="Calibri"/>';
+        if (f.b) x += '<b/>';
+        if (f.c) x += '<color rgb="' + f.c + '"/>';
+        x += '<sz val="' + (f.sz || 11) + '"/></font>';
+        return x;
+    }).join('');
+    const fillsXml = fills.map(f => {
+        if (f.p === 'none') return '<fill><patternFill patternType="none"/></fill>';
+        if (f.p === 'gray125') return '<fill><patternFill patternType="gray125"/></fill>';
+        return '<fill><patternFill patternType="solid"><fgColor rgb="' + f.c + '"/><bgColor indexed="64"/></patternFill></fill>';
+    }).join('');
+    const xfsXml = xfs.map(x => {
+        let a = '<xf numFmtId="' + x[0] + '" fontId="' + x[1] + '" fillId="' + x[2] + '" borderId="0" xfId="0"';
+        if (x[0] !== 0) a += ' applyNumberFormat="1"';
+        if (x[1] !== 0) a += ' applyFont="1"';
+        if (x[2] !== 0) a += ' applyFill="1"';
+        if (x[3]) a += ' applyAlignment="1"';
+        a += '>';
+        if (x[3]) a += '<alignment horizontal="' + x[3] + '" vertical="center"/>';
+        return a + '</xf>';
+    }).join('');
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+        '<numFmts count="' + numFmts.length + '">' + numFmts.map(n => '<numFmt numFmtId="' + n[0] + '" formatCode="' + _xlsxEsc(n[1]) + '"/>').join('') + '</numFmts>' +
+        '<fonts count="' + fonts.length + '">' + fontsXml + '</fonts>' +
+        '<fills count="' + fills.length + '">' + fillsXml + '</fills>' +
+        '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+        '<cellXfs count="' + xfs.length + '">' + xfsXml + '</cellXfs>' +
+        '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+        '</styleSheet>';
+}
+function _xlsxHojaInventario(filas) {
+    const n = filas.length;
+    const head = ['Producto', 'Último costo', 'Precio venta', 'Margen %', 'Stock', 'Vendidas 30 días', 'Rotación', 'Cant. a pedir', '✓ Pedir', 'Inversión'];
+    let rows = '<row r="1">' + head.map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '1', 's', h, i === 0 ? 2 : 1)).join('') + '</row>';
+    filas.forEach((f, idx) => {
+        const r = idx + 2;
+        const nombre = f[0], costo = f[1], precio = f[2], margen = f[3], stock = f[4], vend = f[5], rot = f[6], sug = f[7], inv = f[8];
+        let cells = '';
+        cells += _xlsxCell('A' + r, 's', nombre, 14);
+        cells += _xlsxCell('B' + r, 'n', costo, 3);
+        cells += _xlsxCell('C' + r, 'n', precio, 4);
+        if (margen === null) {
+            cells += '<c r="D' + r + '"/>';
+        } else {
+            const st = margen >= 20 ? 8 : (margen >= 10 ? 9 : 10);
+            cells += _xlsxCell('D' + r, 'f', { f: 'IF(OR(B' + r + '=0,C' + r + '=0),"",(C' + r + '-B' + r + ')/C' + r + ')', v: (margen / 100).toFixed(4), t: 'n' }, st);
+        }
+        const stockSt = stock === 0 ? 13 : (stock <= 5 ? 28 : 11);
+        cells += _xlsxCell('E' + r, 'n', stock, stockSt);
+        cells += _xlsxCell('F' + r, 'n', vend, 11);
+        const rotSt = rot === 'ALTA' ? 15 : (rot === 'MEDIA' ? 16 : 17);
+        cells += _xlsxCell('G' + r, 'f', { f: 'IF(F' + r + '>=60,"ALTA",IF(F' + r + '>=15,"MEDIA","BAJA"))', v: rot, t: 'str' }, rotSt);
+        cells += _xlsxCell('H' + r, 'f', { f: 'MAX(0,CEILING((F' + r + '/30)*15*1.25)-E' + r + ')', v: sug, t: 'n' }, 12);
+        cells += '<c r="I' + r + '"/>';
+        cells += _xlsxCell('J' + r, 'f', { f: 'H' + r + '*B' + r, v: inv, t: 'n' }, 3);
+        rows += '<row r="' + r + '">' + cells + '</row>';
+    });
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+        '<cols>' +
+        '<col min="1" max="1" width="34" customWidth="1"/>' +
+        '<col min="2" max="3" width="13" customWidth="1"/>' +
+        '<col min="4" max="4" width="10" customWidth="1"/>' +
+        '<col min="5" max="5" width="9" customWidth="1"/>' +
+        '<col min="6" max="6" width="14" customWidth="1"/>' +
+        '<col min="7" max="7" width="10" customWidth="1"/>' +
+        '<col min="8" max="8" width="13" customWidth="1"/>' +
+        '<col min="9" max="9" width="9" customWidth="1"/>' +
+        '<col min="10" max="10" width="13" customWidth="1"/>' +
+        '</cols>' +
+        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+        '<sheetData>' + rows + '</sheetData>' +
+        '<dataValidations count="1"><dataValidation type="list" allowBlank="1" sqref="I2:I' + (n + 1) + '"><formula1>"TRUE,FALSE"</formula1></dataValidation></dataValidations>' +
+        '</worksheet>';
+}
+function _xlsxHojaPedido(n) {
+    const last = n + 1;
+    const fin = n + 5;
+    const head = ['Producto', 'Último costo', 'Precio venta', 'Margen %', 'Stock', 'Rotación', 'Piezas', 'Total a pagar', 'Total venta'];
+    let rows = '';
+    rows += '<row r="1">' + _xlsxCell('A1', 's', 'DIGAR — Inventario para pedir', 24) + '</row>';
+    rows += '<row r="2">' + ['PRODUCTOS', 'PIEZAS', 'TOTAL A PAGAR', 'TOTAL VENTA', 'GANANCIA ESP.'].map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '2', 's', h, 19)).join('') + '</row>';
+    rows += '<row r="3">' +
+        _xlsxCell('A3', 'f', { f: 'COUNTIF(A6:A' + fin + ',"?*")', v: 0, t: 'n' }, 20) +
+        _xlsxCell('B3', 'f', { f: 'SUM(G6:G' + fin + ')', v: 0, t: 'n' }, 20) +
+        _xlsxCell('C3', 'f', { f: 'SUM(H6:H' + fin + ')', v: 0, t: 'n' }, 21) +
+        _xlsxCell('D3', 'f', { f: 'SUM(I6:I' + fin + ')', v: 0, t: 'n' }, 22) +
+        _xlsxCell('E3', 'f', { f: 'D3-C3', v: 0, t: 'n' }, 23) +
+        '</row>';
+    rows += '<row r="4">' + _xlsxCell('A4', 's', 'Las piezas empiezan en 0: escribe cuántas quieres de cada producto. Total a pagar = piezas × último costo.', 25) + '</row>';
+    rows += '<row r="5">' + head.map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '5', 's', h, i === 0 ? 2 : 1)).join('') + '</row>';
+    const colsInv = ['A', 'B', 'C', 'D', 'E', 'F'];
+    for (let r = 6; r <= fin; r++) {
+        let cells = '';
+        if (r === 6) {
+            colsInv.forEach(col => {
+                const st = col === 'A' ? 14 : (col === 'B' || col === 'C' ? 3 : (col === 'D' ? 7 : (col === 'E' ? 11 : 27)));
+                cells += _xlsxCell(col + r, 'f', { f: 'IFERROR(FILTER(Inventario!$' + col + '$2:$' + col + '$' + last + ',Inventario!$I$2:$I$' + last + '=TRUE),"")', v: null }, st);
+            });
+        }
+        cells += '<c r="G' + r + '" s="18"/>';
+        cells += _xlsxCell('H' + r, 'f', { f: 'IF(A' + r + '="","",G' + r + '*B' + r + ')', v: null }, 5);
+        cells += _xlsxCell('I' + r, 'f', { f: 'IF(A' + r + '="","",G' + r + '*C' + r + ')', v: null }, 4);
+        rows += '<row r="' + r + '">' + cells + '</row>';
+    }
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+        '<cols>' +
+        '<col min="1" max="1" width="34" customWidth="1" style="14"/>' +
+        '<col min="2" max="3" width="13" customWidth="1" style="3"/>' +
+        '<col min="4" max="4" width="10" customWidth="1" style="7"/>' +
+        '<col min="5" max="5" width="9" customWidth="1" style="11"/>' +
+        '<col min="6" max="6" width="10" customWidth="1" style="27"/>' +
+        '<col min="7" max="7" width="10" customWidth="1" style="18"/>' +
+        '<col min="8" max="8" width="14" customWidth="1" style="5"/>' +
+        '<col min="9" max="9" width="14" customWidth="1" style="4"/>' +
+        '</cols>' +
+        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="5" topLeftCell="A6" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+        '<sheetData>' + rows + '</sheetData>' +
+        '<mergeCells count="2"><mergeCell ref="A1:I1"/><mergeCell ref="A4:I4"/></mergeCells>' +
+        '</worksheet>';
+}
+function _xlsxLibro(filas) {
+    const n = filas.length;
+    const ctype = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        '</Types>';
+    const rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+        '</Relationships>';
+    const wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        '<sheets><sheet name="Inventario" sheetId="1" r:id="rId1"/><sheet name="Pedido" sheetId="2" r:id="rId2"/></sheets>' +
+        '</workbook>';
+    const wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>' +
+        '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        '</Relationships>';
+    return _xlsxZip([
+        { name: '[Content_Types].xml', data: ctype },
+        { name: '_rels/.rels', data: rels },
+        { name: 'xl/workbook.xml', data: wb },
+        { name: 'xl/_rels/workbook.xml.rels', data: wbRels },
+        { name: 'xl/worksheets/sheet1.xml', data: _xlsxHojaInventario(filas) },
+        { name: 'xl/worksheets/sheet2.xml', data: _xlsxHojaPedido(n) },
+        { name: 'xl/styles.xml', data: _xlsxStylesXml() }
+    ]);
+}
 function generarArchivoPedido() {
-    // Genera la hoja TAL CUAL (pestañas Inventario / Pedido, mismos colores,
-    // casillas, Piezas en 0, totales en vivo, Imprimir / PDF) como archivo
-    // HTML autónomo con el stock ACTUAL del teléfono. Se comparte/descarga
-    // para abrirlo en el navegador o guardarlo como PDF.
+    // Genera la hoja TAL CUAL como archivo Excel (.xlsx) con el stock ACTUAL
+    // del teléfono: pestañas Inventario / Pedido, mismos colores, fórmulas,
+    // casilla Pedir y totales. Al compartirlo, el teléfono ofrece Google
+    // Sheets, que lo abre como hoja de cálculo.
     const v30 = pedidoVendidas30();
     const filas = [...productos].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es')).map(p => {
         const id = String(p.id);
@@ -8690,137 +8973,10 @@ function generarArchivoPedido() {
         const sug = pedidoSugerido(u, p.stock);
         return [p.nombre, +(Number(p.costo) || 0).toFixed(2), +(Number(p.precio) || 0).toFixed(2), m === null ? null : +m.toFixed(1), Number(p.stock) || 0, u, pedidoRotacion(u), sug, +(sug * (Number(p.costo) || 0)).toFixed(2)];
     });
-    const datos = JSON.stringify(filas).replace(/</g, '\u003c');
+    const xlsx = _xlsxLibro(filas);
     const fecha = hoy();
-    const html = `<!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inventario para pedir — DIGAR</title>
-<style>
-* { box-sizing: border-box; }
-body { font-family: Arial, Helvetica, sans-serif; margin: 0; background: #f6f7fa; color: #111827; }
-.wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
-h1 { font-size: 26px; margin: 0; }
-.sub { color: #6b7280; font-size: 13px; margin: 4px 0 0; }
-.rule { border: none; border-top: 3px solid #10b981; margin: 10px 0 14px; }
-.tabs { display: flex; gap: 8px; margin-bottom: 12px; }
-.tab-btn { flex: 1; padding: 12px; border: 1px solid #e5e7eb; background: #fff; border-radius: 12px; font-weight: 800; font-size: 14px; cursor: pointer; }
-.tab-btn.act { background: #1e293b; color: #fff; border-color: #1e293b; }
-.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
-.kpi { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px; text-align: center; }
-.kpi .l { font-size: 10px; font-weight: 800; color: #9ca3af; }
-.kpi .v { font-size: 20px; font-weight: 900; }
-.kpi .v.verde { color: #15803d; }
-.kpi .v.azul { color: #1d4ed8; }
-.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
-th { background: #1e293b; color: #fff; padding: 9px 8px; text-align: center; }
-th:first-child { text-align: left; }
-td { padding: 7px 8px; border-bottom: 1px solid #e5e7eb; text-align: center; }
-td:first-child { text-align: left; }
-tr:nth-child(even) td { background: #f6f7fa; }
-.num { text-align: right; }
-.bold { font-weight: 700; }
-.stock0 { color: #dc2626; font-weight: 900; }
-.rot-alta { background: #dcfce7; color: #15803d; font-weight: 800; border-radius: 6px; padding: 2px 6px; }
-.rot-media { background: #fef3c7; color: #b45309; font-weight: 800; border-radius: 6px; padding: 2px 6px; }
-.rot-baja { background: #f3f4f6; color: #6b7280; font-weight: 800; border-radius: 6px; padding: 2px 6px; }
-.mar-verde { color: #15803d; font-weight: 800; }
-.mar-ambar { color: #b45309; font-weight: 800; }
-.mar-rojo { color: #dc2626; font-weight: 800; }
-input.piezas { width: 64px; text-align: center; background: #fef9c3; border: 1px solid #facc15; border-radius: 8px; padding: 6px; font-weight: 800; }
-input.chk { width: 20px; height: 20px; accent-color: #059669; }
-.btn { background: #1e293b; color: #fff; border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 800; cursor: pointer; }
-.note { font-size: 12px; color: #6b7280; margin: 10px 0; }
-.tot td { background: #dcfce7 !important; font-weight: 900; border-top: 2px solid #1e293b; }
-@media print {
-  @page { size: letter; margin: 10mm; }
-  body { background: #fff; }
-  .tabs, .no-print { display: none !important; }
-  #tab-inventario { display: none !important; }
-  #tab-pedido { display: block !important; }
-  .card { border: 0; overflow: visible; }
-  table { min-width: 0; font-size: 11px; }
-}
-</style>
-</head>
-<body>
-<div class="wrap">
-<h1>DIGAR</h1>
-<p class="sub">Inventario para pedir &middot; ${fecha}</p>
-<hr class="rule">
-<div class="tabs">
-<button class="tab-btn act" id="btn-tab-inv" onclick="showTab('inv')">📦 Inventario</button>
-<button class="tab-btn" id="btn-tab-ped" onclick="showTab('ped')">🧾 Pedido (<span id="f-nped">0</span>)</button>
-</div>
-<div id="tab-inventario">
-<div class="card"><table><thead><tr><th>✓</th><th>Producto</th><th>Último costo</th><th>Precio venta</th><th>Margen %</th><th>Stock</th><th>Vendidas 30 días</th><th>Rotación</th><th>Cant. a pedir</th><th>Inversión</th></tr></thead><tbody id="f-inv-body"></tbody></table></div>
-<p class="note">Palomea productos para agregarlos al Pedido. Cant. a pedir es sugerencia (15 días + 25% extra − stock). Rotación según ventas últimos 30 días: ALTA 60+ · MEDIA 15–59 · BAJA menos de 15.</p>
-</div>
-<div id="tab-pedido" style="display:none">
-<div class="kpis">
-<div class="kpi"><div class="l">PRODUCTOS</div><div class="v" id="f-kpi-n">0</div></div>
-<div class="kpi"><div class="l">PIEZAS</div><div class="v" id="f-kpi-piezas">0</div></div>
-<div class="kpi"><div class="l">TOTAL A PAGAR</div><div class="v verde" id="f-kpi-pagar">$0.00</div></div>
-<div class="kpi"><div class="l">TOTAL VENTA</div><div class="v" id="f-kpi-venta">$0.00</div></div>
-<div class="kpi"><div class="l">GANANCIA ESP.</div><div class="v azul" id="f-kpi-ganancia">$0.00</div></div>
-</div>
-<p class="note">Las piezas empiezan en 0: escribe cuántas quieres de cada producto. Total a pagar = piezas × último costo.</p>
-<div class="card"><table><thead><tr><th>Producto</th><th>Último costo</th><th>Precio venta</th><th>Margen %</th><th>Stock</th><th>Rotación</th><th>Piezas</th><th>Total a pagar</th><th>Total venta</th></tr></thead><tbody id="f-ped-body"></tbody></table></div>
-<div style="margin-top:12px" class="no-print"><button class="btn" onclick="window.print()">🖨️ Imprimir / Guardar como PDF</button></div>
-</div>
-</div>
-<script>
-var DATA = ${datos};
-var sel = {};
-var piezas = {};
-function money(n){ return '$' + (Number(n) || 0).toFixed(2); }
-function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-function marTxt(m){ return m == null ? '—' : Math.round(m) + '%'; }
-function marCls(m){ if(m == null) return ''; return m >= 20 ? 'mar-verde' : (m >= 10 ? 'mar-ambar' : 'mar-rojo'); }
-function rotCls(r){ return r === 'ALTA' ? 'rot-alta' : (r === 'MEDIA' ? 'rot-media' : 'rot-baja'); }
-function renderInv(){
-  var h = '';
-  for(var i=0;i<DATA.length;i++){
-    var r = DATA[i];
-    h += '<tr><td><input type="checkbox" class="chk"'+(sel[i]?' checked':'')+' onchange="toggle('+i+',this.checked)"></td><td class="bold">'+esc(r[0])+'</td><td class="num">'+money(r[1])+'</td><td class="num bold">'+money(r[2])+'</td><td class="num '+marCls(r[3])+'">'+marTxt(r[3])+'</td><td class="num bold'+(r[4]===0?' stock0':'')+'">'+r[4]+'</td><td class="num">'+r[5]+'</td><td><span class="'+rotCls(r[6])+'">'+r[6]+'</span></td><td class="num bold">'+(r[7]||'—')+'</td><td class="num">'+money(r[8])+'</td></tr>';
-  }
-  document.getElementById('f-inv-body').innerHTML = h;
-}
-function totales(){
-  var n=0,pz=0,pg=0,vt=0;
-  for(var k in sel){ if(!sel[k]) continue; var r=DATA[k]; var c=Number(piezas[k])||0; n++; pz+=c; pg+=c*r[1]; vt+=c*r[2]; }
-  return {n:n,pz:pz,pg:pg,vt:vt,gn:vt-pg};
-}
-function renderPed(){
-  var t = totales();
-  document.getElementById('f-nped').textContent = t.n;
-  document.getElementById('f-kpi-n').textContent = t.n;
-  document.getElementById('f-kpi-piezas').textContent = t.pz;
-  document.getElementById('f-kpi-pagar').textContent = money(t.pg);
-  document.getElementById('f-kpi-venta').textContent = money(t.vt);
-  document.getElementById('f-kpi-ganancia').textContent = money(t.gn);
-  var h = '';
-  var keys = Object.keys(sel).filter(function(k){ return sel[k]; });
-  if(!keys.length){ h = '<tr><td colspan="9" style="text-align:center;color:#9ca3af;padding:18px">Aún no hay productos palomeados. Palomea productos en Inventario para agregarlos al pedido.</td></tr>'; }
-  for(var j=0;j<keys.length;j++){
-    var i = Number(keys[j]); var r = DATA[i]; var c = Number(piezas[i])||0;
-    h += '<tr><td class="bold">'+esc(r[0])+'</td><td class="num">'+money(r[1])+'</td><td class="num bold">'+money(r[2])+'</td><td class="num '+marCls(r[3])+'">'+marTxt(r[3])+'</td><td class="num bold'+(r[4]===0?' stock0':'')+'">'+r[4]+'</td><td><span class="'+rotCls(r[6])+'">'+r[6]+'</span></td><td><input type="number" class="piezas" min="0" value="'+(c||'')+'" placeholder="0" onchange="setPiezas('+i+',this.value)"></td><td class="num bold" style="color:#15803d">'+money(c*r[1])+'</td><td class="num bold">'+money(c*r[2])+'</td></tr>';
-  }
-  if(keys.length){ h += '<tr class="tot"><td>TOTAL A PEDIR</td><td></td><td></td><td></td><td></td><td></td><td>'+t.pz+' uds</td><td class="num">'+money(t.pg)+'</td><td class="num">'+money(t.vt)+'</td></tr>'; }
-  document.getElementById('f-ped-body').innerHTML = h;
-}
-function toggle(i,on){ if(on){ sel[i]=true; } else { delete sel[i]; delete piezas[i]; } renderPed(); }
-function setPiezas(i,v){ var n=Math.max(0,Math.floor(Number(v)||0)); if(n>0){ piezas[i]=n; } else { delete piezas[i]; } renderPed(); }
-function showTab(t){ var inv=t==='inv'; document.getElementById('tab-inventario').style.display=inv?'block':'none'; document.getElementById('tab-pedido').style.display=inv?'none':'block'; document.getElementById('btn-tab-inv').className='tab-btn'+(inv?' act':''); document.getElementById('btn-tab-ped').className='tab-btn'+(inv?'':' act'); }
-renderInv(); renderPed();
-<\/script>
-</body>
-</html>`;
-    _compartirArchivo('inventario_para_pedir_' + fecha + '.html', html, 'text/html');
-    if (window.toast) window.toast('Archivo listo. Ábrelo en tu navegador o guárdalo como PDF.');
+    _compartirArchivo('inventario_para_pedir_' + fecha + '.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    if (window.toast) window.toast('Archivo listo. Elige Google Sheets para abrirlo.');
 }
 // -------------------- CONFIG TICKET --------------------
 function abrirConfigTicket() {
@@ -9755,7 +9911,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-10-g';
+const APP_BUILD = '2026-12-10-i';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

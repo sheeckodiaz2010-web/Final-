@@ -608,7 +608,8 @@ body{animation:none!important}
                 <button type="button" onclick="invIniciarOContinuar()" class="bg-gray-900 text-white font-bold py-3 rounded-xl text-sm shadow-sm" style="min-height:48px">📋 Hacer inventario</button>
                 <button type="button" onclick="exportarInventarioCSV()" class="bg-white border border-gray-200 text-gray-800 font-bold py-3 rounded-xl text-sm shadow-sm" style="min-height:48px">📊 Exportar a Sheets</button>
             </div>
-            <button type="button" onclick="generarArchivoPedido()" class="w-full bg-emerald-600 text-white font-bold py-3 rounded-xl text-sm shadow-sm mt-2" style="min-height:48px">📋 Inventario para pedir</button>
+            <button type="button" onclick="abrirHojaPedidoSheets()" class="w-full bg-emerald-600 text-white font-bold py-3 rounded-xl text-sm shadow-sm mt-2" style="min-height:48px">📋 Inventario para pedir</button>
+            <button type="button" onclick="generarArchivoPedido()" class="w-full bg-white border border-gray-200 text-gray-600 font-bold py-2.5 rounded-xl text-xs shadow-sm mt-2" style="min-height:44px">📄 Generar archivo con stock actual</button>
 
             <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2">
                 <div class="text-center">
@@ -8620,11 +8621,14 @@ async function procesarImprimirInventario() {
 
 
 // -------------------- INVENTARIO PARA PEDIR (archivo) --------------------
-// Al picarle al botón "Inventario para pedir", el POS genera el archivo con
-// el stock ACTUAL del teléfono y lo comparte/descarga para abrirlo en Google
-// Sheets. No es una vista dentro del POS: el archivo es el que se lleva a
-// Sheets (mismo mecanismo que "Exportar a Sheets"). La columna Pedir queda
-// vacía para que Sergio elija; Cant. a pedir es solo sugerencia.
+// Al picarle al botón "Inventario para pedir", el POS abre la hoja de
+// Google Sheets "DIGAR - Inventario para pedir". El POS no puede escribir
+// directo en Sheets, así que la hoja muestra el stock del último respaldo
+// que se le cargó. El botón secundario genera el archivo TAL CUAL (pestañas
+// Inventario / Pedido, mismos colores, casillas, Piezas en 0, totales en
+// vivo, Imprimir / PDF tamaño carta) con el stock ACTUAL del teléfono.
+// La columna Pedir queda vacía para que Sergio elija; Cant. a pedir es
+// solo sugerencia.
 function pedidoVendidas30() {
     const porId = {};
     const porNombre = {};
@@ -8674,6 +8678,11 @@ async function _compartirArchivo(nombre, contenido, mime) {
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
     return true;
+}
+// Hoja de Google Sheets "DIGAR - Inventario para pedir".
+const URL_HOJA_PEDIDO = 'https://docs.google.com/spreadsheets/d/1wwlG4GcRwGNChun4EV3Jfb9nXsVIXs6h9u7wbXptMq4/edit';
+function abrirHojaPedidoSheets() {
+    window.open(URL_HOJA_PEDIDO, '_blank');
 }
 function generarArchivoPedido() {
     // Genera la hoja TAL CUAL (pestañas Inventario / Pedido, mismos colores,
@@ -9753,7 +9762,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-10-e';
+const APP_BUILD = '2026-12-10-f';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

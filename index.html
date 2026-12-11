@@ -8959,7 +8959,8 @@ function lunesDeSemana(fechaStr) {
 }
 
 // Lo que queda por agarrar en la semana de la fecha dada: ganancia menos tus
-// gastos (gasolina, dinero para ti...); la compra de mercancía no se resta.
+// gastos (gasolina, dinero para ti, compra...); la compra de mercancía
+// (factura) no se resta porque es reinversión.
 function disponibleParaAgarrar(hastaFechaStr) {
     const desde = lunesDeSemana(hastaFechaStr);
     let ganancia = 0, gastosMios = 0;
@@ -8967,14 +8968,15 @@ function disponibleParaAgarrar(hastaFechaStr) {
         const f = t.fechaStr || '';
         if (f < desde || f > hastaFechaStr) return;
         if (t.tipo === 'Venta') ganancia += Number(t.ganancia) || 0;
-        else if (t.tipo === 'Gasto' && t.categoria !== 'Compra' && t.categoria !== 'Compra de mercancía') gastosMios += Number(t.monto) || 0;
+        else if (t.tipo === 'Gasto' && t.categoria !== 'Compra de mercancía') gastosMios += Number(t.monto) || 0;
     });
     return Math.max(0, ganancia - gastosMios);
 }
 
 // Apartado "Mi ganancia": ventas y ganancia del rango de fechas elegido.
 // Lo que puedes agarrar es la ganancia menos tus gastos (gasolina, dinero
-// para ti, renta...); la compra de mercancía no se resta porque es reinversión.
+// para ti, renta, compra...); la compra de mercancía (factura) no se resta
+// porque es reinversión.
 function renderMiGanancia() {
     const desdeEl = $('gan-desde'), hastaEl = $('gan-hasta');
     if (!desdeEl || !hastaEl) return;
@@ -8990,7 +8992,7 @@ function renderMiGanancia() {
             ventas += Number(t.monto) || 0;
             ganancia += Number(t.ganancia) || 0;
             ordenes++;
-        } else if (t.tipo === 'Gasto' && t.categoria !== 'Compra' && t.categoria !== 'Compra de mercancía') {
+        } else if (t.tipo === 'Gasto' && t.categoria !== 'Compra de mercancía') {
             gastosMios += Number(t.monto) || 0;
         }
     });
@@ -9751,7 +9753,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-10-d';
+const APP_BUILD = '2026-12-10-e';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

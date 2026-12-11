@@ -130,7 +130,7 @@ input,select,textarea{font-size:16px}
 .mapd-grid{position:absolute;inset:0;background-image:linear-gradient(#d1d5db 1px,transparent 1px),linear-gradient(90deg,#d1d5db 1px,transparent 1px);background-size:48px 48px;opacity:.55}
 .mapd-tl,.mapd-pl{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;will-change:transform}
 .mapd-t{position:absolute;left:0;top:0;width:256px;height:256px;max-width:none;pointer-events:none;-webkit-user-drag:none;transition:opacity .15s;backface-visibility:hidden}
-.mapd-pin{position:absolute;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font:800 12px/1 system-ui,sans-serif;cursor:pointer;z-index:2}
+.mapd-pin{position:absolute;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid #fff;display:flex;align-items:center;justify-content:center;font:800 12px/1 system-ui,sans-serif;cursor:pointer;z-index:2}
 .mapd-pin.sel{width:38px;height:38px;margin:-19px 0 0 -19px;border-color:#111827;z-index:3;font-size:14px}
 .mapd-yo{position:absolute;left:0;top:0;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px rgba(37,99,235,.25);z-index:1;pointer-events:none}
 .mapd-yoacc{position:absolute;left:0;top:0;border-radius:50%;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.35);pointer-events:none;z-index:1}
@@ -171,8 +171,10 @@ body.modo-botones #txt-modo{font-size:14px;font-weight:800}
 
 .tbadge{position:absolute;top:12px;right:12px;background:#fff;font-weight:900;font-size:12px;padding:4px 9px;border-radius:99px}
 .tb-p{color:#5b2fd6}.tb-r{color:#c8321f}
-.mapd-pin{width:36px;height:36px;margin:-18px 0 0 -18px;font-size:14px;box-shadow:0 3px 8px rgba(0,0,0,.4)}
+.mapd-pin{width:36px;height:36px;margin:-18px 0 0 -18px;font-size:14px}
 .mapd-pin.sel{width:46px;height:46px;margin:-23px 0 0 -23px;font-size:17px;border-color:#111827}
+.mapd-zbajo .mapd-pin{width:18px;height:18px;margin:-9px 0 0 -9px;border-width:2px;font-size:0}
+.mapd-zbajo .mapd-pin.sel{width:40px;height:40px;margin:-20px 0 0 -20px;border-width:3px;font-size:15px}
 </style>
 <style>
 .pm-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
@@ -477,7 +479,7 @@ body{animation:none!important}
                 <div id="mapa-resumen" style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;font-weight:800"></div>
                 <div id="mapa-sin-ubic" style="display:flex;flex-direction:column;gap:6px"></div>
                 <div class="bg-white border border-gray-200 rounded-xl p-3 space-y-2">
-                    <button type="button" id="btn-mapa-offline" onclick="descargarMapaOffline()" class="w-full py-2.5 rounded-xl text-xs font-bold bg-gray-900 text-white">⬇️ Descargar mapa para usar sin internet</button>
+                    <button type="button" id="btn-mapa-offline" onclick="descargarMapaOffline()" class="w-full py-2.5 rounded-xl text-xs font-bold bg-gray-900 text-white">⬇️ Descargar mapa de mi ruta (Sabinas–Múzquiz)</button>
                     <p id="mapa-offline-txt" class="text-[11px] text-gray-500"></p>
                 </div>
             </div>
@@ -2455,15 +2457,17 @@ function fusionarPorId(local, nube) {
 
 // ==================== MAPA DE CLIENTES (propio, sin librerías: funciona sin internet) ====================
 const MAPA_BASE = { lat: 27.85, lng: -101.117 };
+// Su ruta completa: Sabinas-Agujita-Cloete-Rosita-Palau-Múzquiz (con margen).
+const MAPA_RUTA = { n: 27.98, s: 27.80, e: -101.02, o: -101.60 };
 const MAPA_ZMIN = 11, MAPA_ZMAX = 16; // no se acerca más de lo que se descarga: así nunca hay partes borrosas ni vacías
 // Proveedor del mapa: con clave de CARTO usa CARTO (más rápido); sin clave usa OpenStreetMap.
 // Clave gratis en https://carto.com/basemaps/apikey (llega por correo). Pégala entre las comillas:
 const MAPA_CARTO_KEY = 'cb1_4y3c_1_15f8786f0f182a683f7d89a3';
 const MAPA_OSM_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
-const MAPA_CARTO_URL = (z, x, y) => `https://basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}.png?key=${encodeURIComponent(MAPA_CARTO_KEY)}`;
-// Mapa siempre claro (sin modo oscuro).
-// Prefijo para no mezclar piezas guardadas de cada proveedor (c/ = CARTO claro, sin prefijo = OpenStreetMap).
-const MAPA_PREF = MAPA_CARTO_KEY ? 'c/' : '';
+const MAPA_CARTO_URL = (z, x, y) => `https://basemaps.cartocdn.com/rastertiles/light_all/${z}/${x}/${y}.png?key=${encodeURIComponent(MAPA_CARTO_KEY)}`;
+// Mapa siempre claro y ligero (Positron: calles simples, se pinta rápido y los pines se ven mejor).
+// Prefijo para no mezclar piezas guardadas de cada proveedor (p/ = CARTO ligero, sin prefijo = OpenStreetMap).
+const MAPA_PREF = MAPA_CARTO_KEY ? 'p/' : '';
 const MAPA_TILE_URL = MAPA_CARTO_KEY ? MAPA_CARTO_URL : MAPA_OSM_URL;
 function mapaAviso(m) { try { if (window.toast) window.toast(m); } catch (e) {} }
 const mapaLngX = (lng, z) => (lng + 180) / 360 * Math.pow(2, z) * 256;
@@ -2494,6 +2498,21 @@ function mapaTilePut(key, blob) {
     return mapaDB().then(db => new Promise(res => {
         try { const tx = db.transaction('tiles', 'readwrite'); tx.objectStore('tiles').put(blob, key); tx.oncomplete = () => res(true); tx.onerror = () => res(false); } catch (e) { res(false); }
     })).catch(() => false);
+}
+function mapaLimpiarViejo() {
+    // Borra las piezas del mapa anterior (prefijo c/) para no ocupar espacio doble.
+    try {
+        if (localStorage.getItem('digar-mapa-limpio-p')) return;
+        localStorage.setItem('digar-mapa-limpio-p', '1');
+    } catch (e) { return; }
+    mapaDB().then(db => new Promise(res => {
+        try {
+            const tx = db.transaction('tiles', 'readwrite');
+            const cur = tx.objectStore('tiles').openCursor(IDBKeyRange.bound('c/', 'c/\uffff'));
+            cur.onsuccess = () => { const c = cur.result; if (c) { c.delete(); c.continue(); } else res(); };
+            cur.onerror = () => res();
+        } catch (e) { res(); }
+    })).catch(() => {});
 }
 function mapaTileCount() {
     return mapaDB().then(db => new Promise(res => {
@@ -2610,7 +2629,8 @@ class MapaDigar {
         el.addEventListener('pointerup', e => this._up(e, false));
         el.addEventListener('pointercancel', e => this._up(e, true));
         el.addEventListener('wheel', e => { e.preventDefault(); this.zoomBy(e.deltaY < 0 ? 1 : -1); }, { passive: false });
-        if (window.ResizeObserver) new ResizeObserver(() => { clearTimeout(this._roT); this._roT = setTimeout(() => this._sched(), 60); }).observe(el);
+        this._w = el.clientWidth; this._h = el.clientHeight; this._zClase = 0; this._cullOx = null; this._cullOy = null;
+        if (window.ResizeObserver) new ResizeObserver(() => { this._w = el.clientWidth; this._h = el.clientHeight; clearTimeout(this._roT); this._roT = setTimeout(() => this._sched(), 60); }).observe(el);
         _mapaVivos.add(this);
         this._sched();
     }
@@ -2764,7 +2784,7 @@ class MapaDigar {
         return img;
     }
     _piezas(ox, oy, w, h, z, max) {
-        const M = 192; // tramo extra alrededor para que al arrastrar no se vean huecos
+        const M = 128; // tramo extra alrededor para que al arrastrar no se vean huecos
         const x0 = Math.floor((ox - M) / 256), x1 = Math.floor((ox + w + M) / 256), y0 = Math.floor((oy - M) / 256), y1 = Math.floor((oy + h + M) / 256);
         const rk = x0 + ',' + x1 + ',' + y0 + ',' + y1 + ',' + z;
         if (rk === this._rk) return; // mismo bloque de piezas: no hay nada que revisar
@@ -2798,8 +2818,9 @@ class MapaDigar {
     _cullPins() {
         const n = this.pinEls.length;
         if (!n || !this._pinXY.length) return;
-        const w = this.el.clientWidth || 320, h = this.el.clientHeight || 320;
+        const w = this._w || this.el.clientWidth || 320, h = this._h || this.el.clientHeight || 320;
         const ox = mapaLngX(this.c.lng, this.z) - w / 2, oy = mapaLatY(this.c.lat, this.z) - h / 2;
+        this._cullOx = ox; this._cullOy = oy;
         const x0 = ox - 60, x1 = ox + w + 60, y0 = oy - 60, y1 = oy + h + 60;
         for (let i = 0; i < n; i++) {
             const xy = this._pinXY[i]; if (!xy) continue;
@@ -2830,8 +2851,9 @@ class MapaDigar {
         this.yoAccEl.style.transform = tr;
     }
     render() {
-        const w = this.el.clientWidth, h = this.el.clientHeight;
+        const w = this._w || this.el.clientWidth, h = this._h || this.el.clientHeight;
         if (!w || !h) return;
+        if (this._zClase !== this.z) { this._zClase = this.z; this.el.classList.toggle('mapd-zbajo', this.z < 14); }
         const z = this.z, max = this._pow(z);
         const cx = mapaLngX(this.c.lng, z), cy = mapaLatY(this.c.lat, z), ox = cx - w / 2, oy = cy - h / 2;
         this._cx = cx / 256; this._cy = cy / 256;
@@ -2848,7 +2870,7 @@ class MapaDigar {
         }
         this._piezas(ox, oy, w, h, z, max);
         if (this._pinsSucio) this._posPins(z);
-        else if (this._pinXY.length) this._cullPins();
+        else if (this._pinXY.length && (this._cullOx === null || Math.abs(ox - this._cullOx) > 48 || Math.abs(oy - this._cullOy) > 48)) this._cullPins();
         this._selPin();
         this._posYo(z);
     }
@@ -2921,6 +2943,7 @@ function refrescarMapaClientes(forzarFit) {
     if (document.getElementById('pantalla-login')) return;
     if (vistaClientes !== 'mapa') return;
     if (!mapaClientes) {
+        mapaLimpiarViejo();
         mapaClientes = new MapaDigar(el);
         mapaClientes.onPin = p => abrirPopupMapa(p.id);
         mapaClientes.onTap = () => cerrarPopupMapa();
@@ -3098,16 +3121,19 @@ function confirmarUbicPicker() {
 // ---- Descargar mapa para usar sin internet ----
 let _mapaDescargando = false, _mapaCancelar = false;
 function mapaCajaDescarga() {
-    const pts = clientes.filter(mapaTieneUbic).map(c => ({ lat: c.lat, lng: c.lng }));
-    if (!pts.length && mapaClientes) pts.push({ lat: mapaClientes.c.lat, lng: mapaClientes.c.lng });
-    if (!pts.length) pts.push({ lat: MAPA_BASE.lat, lng: MAPA_BASE.lng });
-    let n = -90, s = 90, e = -180, o = 180;
-    pts.forEach(p => { n = Math.max(n, p.lat); s = Math.min(s, p.lat); e = Math.max(e, p.lng); o = Math.min(o, p.lng); });
-    return { n: n + 0.025, s: s - 0.025, e: e + 0.03, o: o - 0.03 };
+    // Su ruta completa (Sabinas a Múzquiz); se estira si algún cliente queda fuera.
+    const b = { n: MAPA_RUTA.n, s: MAPA_RUTA.s, e: MAPA_RUTA.e, o: MAPA_RUTA.o };
+    clientes.filter(mapaTieneUbic).forEach(c => {
+        if (c.lat > b.n) b.n = c.lat + 0.01;
+        if (c.lat < b.s) b.s = c.lat - 0.01;
+        if (c.lng > b.e) b.e = c.lng + 0.01;
+        if (c.lng < b.o) b.o = c.lng - 0.01;
+    });
+    return b;
 }
 function mapaListaTiles() {
-    // Toda la ruta con poco detalle (zoom 11-14) + detalle (zoom 15-16) solo alrededor de cada cliente.
-    // Así se descarga muchísimo menos que cubrir todo el rectángulo de la ruta.
+    // Toda su ruta Sabinas-Múzquiz completa hasta zoom 15 (se mueve sin esperar internet)
+    // + detalle zoom 16 solo alrededor de cada cliente.
     const b = mapaCajaDescarga();
     const mapa = new Map();
     const add = (z, x, y) => {
@@ -3115,14 +3141,14 @@ function mapaListaTiles() {
         if (x < 0 || y < 0 || x > max || y > max) return;
         mapa.set(z + '/' + x + '/' + y, [z, x, y]);
     };
-    for (let z = MAPA_ZMIN; z <= 14; z++) {
+    for (let z = MAPA_ZMIN; z <= 15; z++) {
         const x0 = Math.floor(mapaLngX(b.o, z) / 256), x1 = Math.floor(mapaLngX(b.e, z) / 256);
         const y0 = Math.floor(mapaLatY(b.n, z) / 256), y1 = Math.floor(mapaLatY(b.s, z) / 256);
         for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) add(z, x, y);
     }
     let pts = clientes.filter(mapaTieneUbic).map(c => ({ lat: c.lat, lng: c.lng }));
     if (!pts.length) pts = [{ lat: MAPA_BASE.lat, lng: MAPA_BASE.lng }];
-    for (let z = 15; z <= MAPA_ZMAX; z++) {
+    for (let z = 16; z <= MAPA_ZMAX; z++) {
         pts.forEach(p => {
             const cx = Math.floor(mapaLngX(p.lng, z) / 256), cy = Math.floor(mapaLatY(p.lat, z) / 256);
             for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) add(z, cx + dx, cy + dy);
@@ -3134,17 +3160,17 @@ async function actualizarTxtMapaOffline() {
     const t = $('mapa-offline-txt'); if (!t) return;
     const n = await mapaTileCount();
     t.innerText = n > 0
-        ? `Guardado en el teléfono: ${n} mapas. Sin internet se ve el mapa de esa zona; fuera de ella solo los pines.`
-        : 'Aún no hay mapa guardado. Sin internet verías solo los pines.';
+        ? `Guardado en el teléfono: ${n} piezas. Tu ruta Sabinas-Múzquiz se ve completa sin internet.`
+        : 'Aún no descargas tu ruta. Toca el botón con WiFi y el mapa se moverá rápido, sin internet.';
 }
 async function descargarMapaOffline() {
     const btn = $('btn-mapa-offline');
     if (_mapaDescargando) { _mapaCancelar = true; return; }
     if (navigator.onLine === false) { if (window.toast) window.toast('Necesitas internet para descargar el mapa.'); return; }
     const tiles = mapaListaTiles();
-    if (tiles.length > 800) { if (window.toast) window.toast('La zona de tus clientes es muy grande para descargarla (máx. 800 piezas).'); return; }
-    const mb = Math.max(1, Math.round(tiles.length * 0.015));
-    if (!(await confirmarPro(`Se descargarán ${tiles.length} piezas del mapa (unos ${mb} MB) de la zona de tus clientes para verlo sin internet. Mejor con WiFi. ¿Continuar?`))) return;
+    if (tiles.length > 3000) { if (window.toast) window.toast('La zona es muy grande para descargarla (máx. 3000 piezas).'); return; }
+    const mb = Math.max(1, Math.round(tiles.length * 0.008));
+    if (!(await confirmarPro(`Se descargará el mapa completo de tu ruta Sabinas-Múzquiz (${tiles.length} piezas, unos ${mb} MB) para que se mueva rápido y sin internet. Mejor con WiFi. ¿Continuar?`))) return;
     _mapaDescargando = true; _mapaCancelar = false;
     let hechos = 0, fallos = 0, i = 0;
     async function worker() {
@@ -3160,10 +3186,10 @@ async function descargarMapaOffline() {
             if (btn && hechos % 4 === 0) btn.innerText = `Descargando ${hechos}/${tiles.length} · toca para cancelar`;
         }
     }
-    await Promise.all([worker(), worker()]);
+    await Promise.all([worker(), worker(), worker(), worker()]);
     _mapaDescargando = false;
-    if (btn) btn.innerText = '⬇️ Descargar mapa para usar sin internet';
-    mapaAviso(_mapaCancelar ? 'Descarga cancelada' : (fallos > tiles.length / 2 ? 'No se pudo descargar bien. Revisa tu internet' : 'Mapa guardado en el teléfono'));
+    if (btn) btn.innerText = '⬇️ Descargar mapa de mi ruta (Sabinas–Múzquiz)';
+    mapaAviso(_mapaCancelar ? 'Descarga cancelada' : (fallos > tiles.length / 2 ? 'No se pudo descargar bien. Revisa tu internet' : 'Ruta guardada: tu mapa ya funciona sin internet'));
     _mapaCancelar = false;
     if (mapaClientes) mapaClientes.reload();
     actualizarTxtMapaOffline();
@@ -9911,7 +9937,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-10-k';
+const APP_BUILD = '2026-12-11-a';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

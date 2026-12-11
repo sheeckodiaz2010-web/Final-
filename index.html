@@ -1539,6 +1539,7 @@ body{animation:none!important}
                 <input autocomplete="off" type="number" id="input-abono-credito" class="w-full p-3 bg-gray-50 border rounded-xl text-center text-xl font-bold focus:outline-none focus:border-blue-600">
             </div>
             <button onclick="registrarPagoCredito()" class="w-full bg-emerald-600 text-white font-bold py-3.5 rounded-2xl shadow-lg mt-1">Registrar pago recibido</button>
+            <button onclick="eliminarTodoCreditoCliente()" class="w-full bg-white border border-red-200 text-red-600 font-bold py-3 rounded-2xl mt-1">🗑️ Eliminar todo el crédito</button>
         </div>
     </div>
 
@@ -4856,12 +4857,22 @@ function renderDetalleCreditoLista() {
     listaEl.innerHTML = '';
     c.ventas.forEach(v => {
         const elegido = ventaCreditoElegidaId === v.id;
+        const fila = document.createElement('div');
+        fila.className = 'flex gap-1 items-stretch';
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'w-full flex justify-between items-center gap-2 p-2 rounded-xl border text-left ' + (elegido ? 'border-emerald-600 bg-emerald-50' : 'border-gray-100 bg-gray-50');
+        b.className = 'flex-1 flex justify-between items-center gap-2 p-2 rounded-xl border text-left ' + (elegido ? 'border-emerald-600 bg-emerald-50' : 'border-gray-100 bg-gray-50');
         b.innerHTML = `<span>${elegido ? '✓ ' : ''}Folio #${folioDe(v.id)} - ${escHtml(v.fecha || '')}</span><span class="font-bold ${elegido ? 'text-emerald-700' : 'text-gray-700'}">${money(v.saldoPendiente)}</span>`;
         b.addEventListener('click', function () { elegirTicketCredito(v.id); });
-        listaEl.appendChild(b);
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'px-2 rounded-xl border border-red-200 bg-red-50 text-red-600 font-bold';
+        del.textContent = '🗑️';
+        del.title = 'Eliminar este crédito';
+        del.addEventListener('click', function () { eliminarTicketCredito(v.id); });
+        fila.appendChild(b);
+        fila.appendChild(del);
+        listaEl.appendChild(fila);
     });
     const pista = document.createElement('p');
     pista.className = 'text-[11px] text-gray-400 pt-1';
@@ -4925,6 +4936,44 @@ function registrarPagoCredito() {
     cerrarModal('modal-detalle-credito');
     abrirModalCreditos();
     if (window.toast) window.toast(cobrado > 0 ? ('Pago registrado: ' + money(cobrado) + (primerFolio ? ' al folio #' + primerFolio : '')) : 'Pago registrado correctamente');
+}
+
+
+// Eliminar un crédito: se quita lo que debe, la venta se queda en el
+// historial (no se borra la venta, solo se cancela la deuda).
+async function eliminarTicketCredito(id) {
+    const v = transacciones.find(t => t.id === id);
+    if (!v || !v.esCredito) return;
+    if (!await confirmarPro(`¿Eliminar este crédito de ${money(v.saldoPendiente)} (Folio #${folioDe(v.id)})?\n\nLa venta se queda en tu historial, solo se quita lo que debe.`)) return;
+    v.saldoPendiente = 0;
+    v.esCredito = false;
+    guardarTodo();
+    actualizarBadgeCreditos();
+    const grupos = obtenerCreditosPorCliente();
+    const c = grupos.find(x => grupoCreditoActivo && x.id === grupoCreditoActivo.id);
+    if (c) {
+        grupoCreditoActivo = c;
+        $('detalle-credito-saldo').innerText = money(c.saldo);
+        $('input-abono-credito').value = c.saldo.toFixed(2);
+        renderDetalleCreditoLista();
+    } else {
+        cerrarModal('modal-detalle-credito');
+        abrirModalCreditos();
+    }
+    if (window.toast) window.toast('Crédito eliminado');
+}
+async function eliminarTodoCreditoCliente() {
+    const c = grupoCreditoActivo;
+    if (!c) return;
+    if (!await confirmarPro(`¿Eliminar TODO el crédito de ${c.nombre} (${money(c.saldo)})?\n\nLas ventas se quedan en tu historial, solo se quita lo que debe.`)) return;
+    const ids = {};
+    c.ventas.forEach(v => { ids[String(v.id)] = true; });
+    transacciones.forEach(t => { if (ids[String(t.id)]) { t.saldoPendiente = 0; t.esCredito = false; } });
+    guardarTodo();
+    actualizarBadgeCreditos();
+    cerrarModal('modal-detalle-credito');
+    abrirModalCreditos();
+    if (window.toast) window.toast('Crédito eliminado: ' + c.nombre);
 }
 
 // -------------------- INVENTARIO --------------------
@@ -8609,32 +8658,167 @@ function pedidoRotacion(u) { return u >= 60 ? 'ALTA' : (u >= 15 ? 'MEDIA' : 'BAJ
 function pedidoSugerido(u, stock) { return Math.max(0, Math.ceil((u / 30) * 15 * 1.25) - (Number(stock) || 0)); }
 // Margen como en la hoja de Sheets: (precio - costo) / precio.
 function pedidoMargenPct(p) { const c = Number(p.costo) || 0, pr = Number(p.precio) || 0; if (c <= 0 || pr <= 0) return null; return (pr - c) / pr * 100; }
+async function _compartirArchivo(nombre, contenido, mime) {
+    // Igual que _compartirOCsv pero para cualquier tipo de archivo.
+    try {
+        const file = new File([contenido], nombre, { type: mime });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: 'Inventario DIGAR' });
+            return true;
+        }
+    } catch (e) { if (e && e.name === 'AbortError') return true; }
+    const blob = new Blob([contenido], { type: mime + ';charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = nombre;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    return true;
+}
 function generarArchivoPedido() {
+    // Genera la hoja TAL CUAL (pestañas Inventario / Pedido, mismos colores,
+    // casillas, Piezas en 0, totales en vivo, Imprimir / PDF) como archivo
+    // HTML autónomo con el stock ACTUAL del teléfono. Se comparte/descarga
+    // para abrirlo en el navegador o guardarlo como PDF.
     const v30 = pedidoVendidas30();
-    const header = ['Producto', 'Último costo', 'Precio venta', 'Margen %', 'Stock', 'Vendidas 30 días', 'Rotación', 'Cant. a pedir', 'Pedir', 'Inversión'];
-    const lines = [header.join(',')];
-    [...productos].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es')).forEach(p => {
+    const filas = [...productos].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es')).map(p => {
         const id = String(p.id);
         const u = v30[id] || 0;
         const m = pedidoMargenPct(p);
         const sug = pedidoSugerido(u, p.stock);
-        lines.push([
-            p.nombre,
-            (Number(p.costo) || 0).toFixed(2),
-            (Number(p.precio) || 0).toFixed(2),
-            m === null ? '' : m.toFixed(1),
-            Number(p.stock) || 0,
-            u,
-            pedidoRotacion(u),
-            sug,
-            '',
-            (sug * (Number(p.costo) || 0)).toFixed(2)
-        ].map(_csvEsc).join(','));
+        return [p.nombre, +(Number(p.costo) || 0).toFixed(2), +(Number(p.precio) || 0).toFixed(2), m === null ? null : +m.toFixed(1), Number(p.stock) || 0, u, pedidoRotacion(u), sug, +(sug * (Number(p.costo) || 0)).toFixed(2)];
     });
-    const csv = lines.join('\n');
-    const nombre = `inventario_para_pedir_${hoy()}.csv`;
-    _compartirOCsv(nombre, csv);
-    if (window.toast) window.toast('Archivo listo. Ábrelo en Google Sheets (Archivo → Importar).');
+    const datos = JSON.stringify(filas).replace(/</g, '\u003c');
+    const fecha = hoy();
+    const html = `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventario para pedir — DIGAR</title>
+<style>
+* { box-sizing: border-box; }
+body { font-family: Arial, Helvetica, sans-serif; margin: 0; background: #f6f7fa; color: #111827; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 26px; margin: 0; }
+.sub { color: #6b7280; font-size: 13px; margin: 4px 0 0; }
+.rule { border: none; border-top: 3px solid #10b981; margin: 10px 0 14px; }
+.tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+.tab-btn { flex: 1; padding: 12px; border: 1px solid #e5e7eb; background: #fff; border-radius: 12px; font-weight: 800; font-size: 14px; cursor: pointer; }
+.tab-btn.act { background: #1e293b; color: #fff; border-color: #1e293b; }
+.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
+.kpi { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px; text-align: center; }
+.kpi .l { font-size: 10px; font-weight: 800; color: #9ca3af; }
+.kpi .v { font-size: 20px; font-weight: 900; }
+.kpi .v.verde { color: #15803d; }
+.kpi .v.azul { color: #1d4ed8; }
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
+th { background: #1e293b; color: #fff; padding: 9px 8px; text-align: center; }
+th:first-child { text-align: left; }
+td { padding: 7px 8px; border-bottom: 1px solid #e5e7eb; text-align: center; }
+td:first-child { text-align: left; }
+tr:nth-child(even) td { background: #f6f7fa; }
+.num { text-align: right; }
+.bold { font-weight: 700; }
+.stock0 { color: #dc2626; font-weight: 900; }
+.rot-alta { background: #dcfce7; color: #15803d; font-weight: 800; border-radius: 6px; padding: 2px 6px; }
+.rot-media { background: #fef3c7; color: #b45309; font-weight: 800; border-radius: 6px; padding: 2px 6px; }
+.rot-baja { background: #f3f4f6; color: #6b7280; font-weight: 800; border-radius: 6px; padding: 2px 6px; }
+.mar-verde { color: #15803d; font-weight: 800; }
+.mar-ambar { color: #b45309; font-weight: 800; }
+.mar-rojo { color: #dc2626; font-weight: 800; }
+input.piezas { width: 64px; text-align: center; background: #fef9c3; border: 1px solid #facc15; border-radius: 8px; padding: 6px; font-weight: 800; }
+input.chk { width: 20px; height: 20px; accent-color: #059669; }
+.btn { background: #1e293b; color: #fff; border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 800; cursor: pointer; }
+.note { font-size: 12px; color: #6b7280; margin: 10px 0; }
+.tot td { background: #dcfce7 !important; font-weight: 900; border-top: 2px solid #1e293b; }
+@media print {
+  @page { size: letter; margin: 10mm; }
+  body { background: #fff; }
+  .tabs, .no-print { display: none !important; }
+  #tab-inventario { display: none !important; }
+  #tab-pedido { display: block !important; }
+  .card { border: 0; overflow: visible; }
+  table { min-width: 0; font-size: 11px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>DIGAR</h1>
+<p class="sub">Inventario para pedir &middot; ${fecha}</p>
+<hr class="rule">
+<div class="tabs">
+<button class="tab-btn act" id="btn-tab-inv" onclick="showTab('inv')">📦 Inventario</button>
+<button class="tab-btn" id="btn-tab-ped" onclick="showTab('ped')">🧾 Pedido (<span id="f-nped">0</span>)</button>
+</div>
+<div id="tab-inventario">
+<div class="card"><table><thead><tr><th>✓</th><th>Producto</th><th>Último costo</th><th>Precio venta</th><th>Margen %</th><th>Stock</th><th>Vendidas 30 días</th><th>Rotación</th><th>Cant. a pedir</th><th>Inversión</th></tr></thead><tbody id="f-inv-body"></tbody></table></div>
+<p class="note">Palomea productos para agregarlos al Pedido. Cant. a pedir es sugerencia (15 días + 25% extra − stock). Rotación según ventas últimos 30 días: ALTA 60+ · MEDIA 15–59 · BAJA menos de 15.</p>
+</div>
+<div id="tab-pedido" style="display:none">
+<div class="kpis">
+<div class="kpi"><div class="l">PRODUCTOS</div><div class="v" id="f-kpi-n">0</div></div>
+<div class="kpi"><div class="l">PIEZAS</div><div class="v" id="f-kpi-piezas">0</div></div>
+<div class="kpi"><div class="l">TOTAL A PAGAR</div><div class="v verde" id="f-kpi-pagar">$0.00</div></div>
+<div class="kpi"><div class="l">TOTAL VENTA</div><div class="v" id="f-kpi-venta">$0.00</div></div>
+<div class="kpi"><div class="l">GANANCIA ESP.</div><div class="v azul" id="f-kpi-ganancia">$0.00</div></div>
+</div>
+<p class="note">Las piezas empiezan en 0: escribe cuántas quieres de cada producto. Total a pagar = piezas × último costo.</p>
+<div class="card"><table><thead><tr><th>Producto</th><th>Último costo</th><th>Precio venta</th><th>Margen %</th><th>Stock</th><th>Rotación</th><th>Piezas</th><th>Total a pagar</th><th>Total venta</th></tr></thead><tbody id="f-ped-body"></tbody></table></div>
+<div style="margin-top:12px" class="no-print"><button class="btn" onclick="window.print()">🖨️ Imprimir / Guardar como PDF</button></div>
+</div>
+</div>
+<script>
+var DATA = ${datos};
+var sel = {};
+var piezas = {};
+function money(n){ return '$' + (Number(n) || 0).toFixed(2); }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function marTxt(m){ return m == null ? '—' : Math.round(m) + '%'; }
+function marCls(m){ if(m == null) return ''; return m >= 20 ? 'mar-verde' : (m >= 10 ? 'mar-ambar' : 'mar-rojo'); }
+function rotCls(r){ return r === 'ALTA' ? 'rot-alta' : (r === 'MEDIA' ? 'rot-media' : 'rot-baja'); }
+function renderInv(){
+  var h = '';
+  for(var i=0;i<DATA.length;i++){
+    var r = DATA[i];
+    h += '<tr><td><input type="checkbox" class="chk"'+(sel[i]?' checked':'')+' onchange="toggle('+i+',this.checked)"></td><td class="bold">'+esc(r[0])+'</td><td class="num">'+money(r[1])+'</td><td class="num bold">'+money(r[2])+'</td><td class="num '+marCls(r[3])+'">'+marTxt(r[3])+'</td><td class="num bold'+(r[4]===0?' stock0':'')+'">'+r[4]+'</td><td class="num">'+r[5]+'</td><td><span class="'+rotCls(r[6])+'">'+r[6]+'</span></td><td class="num bold">'+(r[7]||'—')+'</td><td class="num">'+money(r[8])+'</td></tr>';
+  }
+  document.getElementById('f-inv-body').innerHTML = h;
+}
+function totales(){
+  var n=0,pz=0,pg=0,vt=0;
+  for(var k in sel){ if(!sel[k]) continue; var r=DATA[k]; var c=Number(piezas[k])||0; n++; pz+=c; pg+=c*r[1]; vt+=c*r[2]; }
+  return {n:n,pz:pz,pg:pg,vt:vt,gn:vt-pg};
+}
+function renderPed(){
+  var t = totales();
+  document.getElementById('f-nped').textContent = t.n;
+  document.getElementById('f-kpi-n').textContent = t.n;
+  document.getElementById('f-kpi-piezas').textContent = t.pz;
+  document.getElementById('f-kpi-pagar').textContent = money(t.pg);
+  document.getElementById('f-kpi-venta').textContent = money(t.vt);
+  document.getElementById('f-kpi-ganancia').textContent = money(t.gn);
+  var h = '';
+  var keys = Object.keys(sel).filter(function(k){ return sel[k]; });
+  if(!keys.length){ h = '<tr><td colspan="9" style="text-align:center;color:#9ca3af;padding:18px">Aún no hay productos palomeados. Palomea productos en Inventario para agregarlos al pedido.</td></tr>'; }
+  for(var j=0;j<keys.length;j++){
+    var i = Number(keys[j]); var r = DATA[i]; var c = Number(piezas[i])||0;
+    h += '<tr><td class="bold">'+esc(r[0])+'</td><td class="num">'+money(r[1])+'</td><td class="num bold">'+money(r[2])+'</td><td class="num '+marCls(r[3])+'">'+marTxt(r[3])+'</td><td class="num bold'+(r[4]===0?' stock0':'')+'">'+r[4]+'</td><td><span class="'+rotCls(r[6])+'">'+r[6]+'</span></td><td><input type="number" class="piezas" min="0" value="'+(c||'')+'" placeholder="0" onchange="setPiezas('+i+',this.value)"></td><td class="num bold" style="color:#15803d">'+money(c*r[1])+'</td><td class="num bold">'+money(c*r[2])+'</td></tr>';
+  }
+  if(keys.length){ h += '<tr class="tot"><td>TOTAL A PEDIR</td><td></td><td></td><td></td><td></td><td></td><td>'+t.pz+' uds</td><td class="num">'+money(t.pg)+'</td><td class="num">'+money(t.vt)+'</td></tr>'; }
+  document.getElementById('f-ped-body').innerHTML = h;
+}
+function toggle(i,on){ if(on){ sel[i]=true; } else { delete sel[i]; delete piezas[i]; } renderPed(); }
+function setPiezas(i,v){ var n=Math.max(0,Math.floor(Number(v)||0)); if(n>0){ piezas[i]=n; } else { delete piezas[i]; } renderPed(); }
+function showTab(t){ var inv=t==='inv'; document.getElementById('tab-inventario').style.display=inv?'block':'none'; document.getElementById('tab-pedido').style.display=inv?'none':'block'; document.getElementById('btn-tab-inv').className='tab-btn'+(inv?' act':''); document.getElementById('btn-tab-ped').className='tab-btn'+(inv?'':' act'); }
+renderInv(); renderPed();
+<\/script>
+</body>
+</html>`;
+    _compartirArchivo('inventario_para_pedir_' + fecha + '.html', html, 'text/html');
+    if (window.toast) window.toast('Archivo listo. Ábrelo en tu navegador o guárdalo como PDF.');
 }
 // -------------------- CONFIG TICKET --------------------
 function abrirConfigTicket() {
@@ -9567,7 +9751,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-10-c';
+const APP_BUILD = '2026-12-10-d';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

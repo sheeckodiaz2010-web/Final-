@@ -8835,7 +8835,7 @@ function _xlsxStylesXml() {
 }
 function _xlsxHojaInventario(filas) {
     const n = filas.length;
-    const head = ['Producto', 'Último costo', 'Precio venta', 'Margen %', 'Stock', 'Vendidas 30 días', 'Rotación', 'Cant. a pedir', '✓ Pedir', 'Inversión'];
+    const head = ['Producto', 'Último costo', 'Precio venta', 'Margen %', 'Vendidas 30 días', 'Rotación', 'Cant. a pedir', 'Stock', '✓ Pedir', 'Inversión'];
     let rows = '<row r="1">' + head.map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '1', 's', h, i === 0 ? 2 : 1)).join('') + '</row>';
     filas.forEach((f, idx) => {
         const r = idx + 2;
@@ -8850,14 +8850,14 @@ function _xlsxHojaInventario(filas) {
             const st = margen >= 20 ? 8 : (margen >= 10 ? 9 : 10);
             cells += _xlsxCell('D' + r, 'f', { f: 'IF(OR(B' + r + '=0,C' + r + '=0),"",(C' + r + '-B' + r + ')/C' + r + ')', v: (margen / 100).toFixed(4), t: 'n' }, st);
         }
-        const stockSt = stock === 0 ? 13 : (stock <= 5 ? 28 : 11);
-        cells += _xlsxCell('E' + r, 'n', stock, stockSt);
-        cells += _xlsxCell('F' + r, 'n', vend, 11);
+        cells += _xlsxCell('E' + r, 'n', vend, 11);
         const rotSt = rot === 'ALTA' ? 15 : (rot === 'MEDIA' ? 16 : 17);
-        cells += _xlsxCell('G' + r, 'f', { f: 'IF(F' + r + '>=60,"ALTA",IF(F' + r + '>=15,"MEDIA","BAJA"))', v: rot, t: 'str' }, rotSt);
-        cells += _xlsxCell('H' + r, 'f', { f: 'MAX(0,CEILING((F' + r + '/30)*15*1.25)-E' + r + ')', v: sug, t: 'n' }, 12);
+        cells += _xlsxCell('F' + r, 'f', { f: 'IF(E' + r + '>=60,"ALTA",IF(E' + r + '>=15,"MEDIA","BAJA"))', v: rot, t: 'str' }, rotSt);
+        cells += _xlsxCell('G' + r, 'f', { f: 'MAX(0,CEILING((E' + r + '/30)*15*1.25)-H' + r + ')', v: sug, t: 'n' }, 12);
+        const stockSt = stock === 0 ? 13 : (stock <= 5 ? 28 : 11);
+        cells += _xlsxCell('H' + r, 'n', stock, stockSt);
         cells += '<c r="I' + r + '"/>';
-        cells += _xlsxCell('J' + r, 'f', { f: 'H' + r + '*B' + r, v: inv, t: 'n' }, 3);
+        cells += _xlsxCell('J' + r, 'f', { f: 'G' + r + '*B' + r, v: inv, t: 'n' }, 3);
         rows += '<row r="' + r + '">' + cells + '</row>';
     });
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -8866,16 +8866,15 @@ function _xlsxHojaInventario(filas) {
         '<col min="1" max="1" width="34" customWidth="1"/>' +
         '<col min="2" max="3" width="13" customWidth="1"/>' +
         '<col min="4" max="4" width="10" customWidth="1"/>' +
-        '<col min="5" max="5" width="9" customWidth="1"/>' +
-        '<col min="6" max="6" width="14" customWidth="1"/>' +
-        '<col min="7" max="7" width="10" customWidth="1"/>' +
-        '<col min="8" max="8" width="13" customWidth="1"/>' +
-        '<col min="9" max="9" width="9" customWidth="1"/>' +
+        '<col min="5" max="5" width="14" customWidth="1"/>' +
+        '<col min="6" max="6" width="10" customWidth="1"/>' +
+        '<col min="7" max="7" width="13" customWidth="1"/>' +
+        '<col min="8" max="9" width="9" customWidth="1"/>' +
         '<col min="10" max="10" width="13" customWidth="1"/>' +
         '</cols>' +
         '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
         '<sheetData>' + rows + '</sheetData>' +
-        '<dataValidations count="1"><dataValidation type="list" allowBlank="1" sqref="I2:I' + (n + 1) + '"><formula1>"TRUE,FALSE"</formula1></dataValidation></dataValidations>' +
+        '<dataValidations count="1"><dataValidation type="list" allowBlank="1" showDropDown="0" sqref="I2:I' + (n + 1) + '"><formula1>"TRUE,FALSE"</formula1></dataValidation></dataValidations>' +
         '</worksheet>';
 }
 function _xlsxHojaPedido(n) {
@@ -8894,13 +8893,14 @@ function _xlsxHojaPedido(n) {
         '</row>';
     rows += '<row r="4">' + _xlsxCell('A4', 's', 'Las piezas empiezan en 0: escribe cuántas quieres de cada producto. Total a pagar = piezas × último costo.', 25) + '</row>';
     rows += '<row r="5">' + head.map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '5', 's', h, i === 0 ? 2 : 1)).join('') + '</row>';
-    const colsInv = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const colsInv = [['A', 'A'], ['B', 'B'], ['C', 'C'], ['D', 'D'], ['E', 'H'], ['F', 'F']];
     for (let r = 6; r <= fin; r++) {
         let cells = '';
         if (r === 6) {
-            colsInv.forEach(col => {
+            colsInv.forEach(pair => {
+                const col = pair[0], invCol = pair[1];
                 const st = col === 'A' ? 14 : (col === 'B' || col === 'C' ? 3 : (col === 'D' ? 7 : (col === 'E' ? 11 : 27)));
-                cells += _xlsxCell(col + r, 'f', { f: 'IFERROR(FILTER(Inventario!$' + col + '$2:$' + col + '$' + last + ',Inventario!$I$2:$I$' + last + '=TRUE),"")', v: null }, st);
+                cells += _xlsxCell(col + r, 'f', { f: 'IFERROR(FILTER(Inventario!$' + invCol + '$2:$' + invCol + '$' + last + ',Inventario!$I$2:$I$' + last + '=TRUE),"")', v: null }, st);
             });
         }
         cells += '<c r="G' + r + '" s="18"/>';
@@ -9911,7 +9911,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-10-i';
+const APP_BUILD = '2026-12-10-k';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

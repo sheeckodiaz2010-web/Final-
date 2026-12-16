@@ -1358,8 +1358,8 @@ body{animation:none!important}
                 <div style="font-size:11px;color:#6b7280;margin-top:2px;">Descarga las fotos nuevas para la vista Catálogo de la venta.</div>
             </button>
             <button onclick="irACatalogo('stockauto')" class="w-full text-left p-4 rounded-2xl border border-gray-200 bg-gray-50 active:scale-95 transition">
-                <div class="font-bold text-sm">🔄 Stock automático al catálogo</div>
-                <div style="font-size:11px;color:#6b7280;margin-top:2px;">El catálogo se actualiza solo: se agota cuando el POS llega a cero y vuelve cuando hay stock.</div>
+                <div class="font-bold text-sm">🔄 Sincronización automática con el catálogo</div>
+                <div style="font-size:11px;color:#6b7280;margin-top:2px;">Productos nuevos, precios, stock y promociones se mandan solos al catálogo; las fotos nuevas del catálogo se bajan solas al POS.</div>
             </button>
         </div>
     </div>
@@ -1431,10 +1431,10 @@ body{animation:none!important}
     <div id="modal-stock-auto-catalogo" class="fixed inset-0 bg-black/50 z-50 hidden flex flex-col justify-end max-w-md mx-auto">
         <div class="bg-white rounded-t-3xl p-5 space-y-3 max-h-[90vh] flex flex-col">
             <div class="flex justify-between items-center border-b pb-2">
-                <h3 class="font-bold text-base">🔄 Stock automático al catálogo</h3>
+                <h3 class="font-bold text-base">🔄 Sincronización automática con el catálogo</h3>
                 <button onclick="cerrarModal('modal-stock-auto-catalogo')" class="text-gray-400 font-bold text-xl" aria-label="Cerrar">×</button>
             </div>
-            <p class="text-xs text-gray-500">El stock de tu POS manda, por clave de producto: si hay stock, el catálogo lo muestra; si llega a cero, lo marca agotado solo. La contraseña se usa una sola vez para activar; no se guarda.</p>
+            <p class="text-xs text-gray-500">Con esto activado, tu POS y tu catálogo se sincronizan solos cuando haya internet: productos nuevos, precios, stock (agotado cuando llega a cero) y promociones se mandan al catálogo, y las fotos nuevas del catálogo se bajan a tu POS. La contraseña se usa una sola vez para activar; no se guarda.</p>
             <div class="space-y-2">
                 <input type="email" id="stock-cat-email" placeholder="Correo del administrador" autocomplete="username" class="w-full p-3 border rounded-xl text-sm">
                 <input type="text" id="stock-cat-pass" placeholder="Contraseña" autocomplete="off" data-lpignore="true" data-form-type="other" style="-webkit-text-security:disc" class="w-full p-3 border rounded-xl text-sm">
@@ -2167,6 +2167,7 @@ const instanciaId = Date.now().toString(36) + Math.random().toString(36).slice(2
 let dbFirestore = null;
 let firestoreDocRef = null;
 let firestoreListenerActivo = false;
+let _nubeDocId = null;
 let sincronizandoDesdeNube = false;
 
 function hashSimple(str) {
@@ -2225,6 +2226,7 @@ function iniciarFirebase(telefono, password) {
         }
         _credencialesNube = { telefono, docId };
         if (firestoreDocRef) return;
+        _nubeDocId = docId;
         firestoreDocRef = dbFirestore.collection('pos_datos').doc(docId);
         // 1) Leer lo que hay en la nube ANTES de escribir nada (así un teléfono nuevo/vacío nunca borra el respaldo)
         let snap;
@@ -2235,15 +2237,34 @@ function iniciarFirebase(telefono, password) {
             firestoreDocRef = null; return;
         }
         const nube = snap.exists ? snap.data() : null;
-        const nTransNube = nube && Array.isArray(nube.transacciones) ? nube.transacciones.length : 0;
-        const nProdNube = nube && Array.isArray(nube.productos) ? nube.productos.length : 0;
-        const nCliNube = nube && Array.isArray(nube.clientes) ? nube.clientes.length : 0;
-        const localVacio = !productos.length && !transacciones.length && !clientes.filter(c => !esClienteGeneral(c)).length;
-        // 2) Gana la nube si tiene más ventas, o si este teléfono está vacío y la nube tiene datos
-        const usarNube = !!nube && (nTransNube > transacciones.length || (localVacio && (nProdNube > 0 || nCliNube > 0)));
+        // Transacciones: documentos por mes (formato nuevo) + campo viejo de un
+        // solo documento si todavia existe (formato anterior). Se unen por id.
+        const mesesLista = (nube && Array.isArray(nube.mesesTrans)) ? nube.mesesTrans.filter(x => typeof x === 'string') : [];
+        let transNube = (nube && Array.isArray(nube.transacciones)) ? nube.transacciones.slice() : [];
+        for (const suf of mesesLista) {
+            try {
+                const ms = await _refMesNube(suf).get();
+                if (ms.exists) {
+                    const md = ms.data();
+                    if (md && Array.isArray(md.transacciones)) {
+                        transNube = fusionarPorId(transNube, md.transacciones);
+                        _hashesNube[suf] = _hashTrans(md.transacciones);
+                    }
+                }
+            } catch (e) { console.warn('No se pudo leer el mes ' + suf + ' de la nube:', e); }
+        }
+        _guardarHashesNube();
+        _mesesNubeConocidos = mesesLista.slice();
         _nubeLista = true;
-        if (usarNube) { escucharCambiosNube(); return; }
-        // 3) Gana este teléfono: se sube primero y solo después se empieza a escuchar
+        if (nube) {
+            // Fusion por id: este telefono nunca borra lo de la nube ni al reves.
+            _aplicarDatosNube(nube, transNube);
+            escucharCambiosNube();
+            _escucharMesesNube(mesesLista);
+            subirDatosNubeDebounced(); // sube lo que falte (incluye migrar el formato viejo)
+            return;
+        }
+        // Nube vacia: se sube primero y solo despues se empieza a escuchar
         const ok = await subirDatosNube();
         if (ok) escucharCambiosNube();
         else { _nubeLista = false; firestoreDocRef = null; firestoreListenerActivo = false; }
@@ -2263,15 +2284,99 @@ function escucharCambiosNube() {
         if (!snap.exists) return;
         const data = snap.data();
         if (!data || data._origen === instanciaId) return;
-        sincronizandoDesdeNube = true;
-        // FIX 1: antes de aplicar la nube, respaldo previo; luego fusion por ID,
-        // nunca reemplazo total (un telefono no borra lo del otro).
+        // Formato viejo: si otro telefono aun sube todo en un documento, se fusiona igual.
+        const transViejas = Array.isArray(data.transacciones) ? data.transacciones : null;
+        _aplicarDatosNube(data, transViejas);
+        if (Array.isArray(data.mesesTrans)) {
+            const nuevos = data.mesesTrans.filter(m => !_mesesNubeConocidos.includes(m));
+            if (nuevos.length) {
+                _mesesNubeConocidos = [...new Set([..._mesesNubeConocidos, ...data.mesesTrans])];
+                _escucharMesesNube(data.mesesTrans);
+                nuevos.forEach(suf => _bajarMesNube(suf));
+            }
+        }
+    }, err => console.error('Error escuchando la nube:', err));
+}
+
+let _nubeLista = false, _avisoNubeSesion = false;
+// NUBE POR MESES (2026-12-15): Firestore limita cada documento a 1 MB y las
+// transacciones solas ya pasaban de eso, asi que no subia nada. Ahora el
+// documento principal guarda productos/clientes/configTicket/promos y las
+// transacciones van en documentos hermanos pos_datos/{docId}_trans_{YYYY-MM}
+// (mismo nivel, mismas reglas). Lo local (localStorage) no cambia: si la nube
+// falla, las ventas siguen guardadas en el telefono y se reintenta solo.
+let _hashesNube = {};
+try { _hashesNube = JSON.parse(localStorage.getItem('digar_nube_hashes') || '{}') || {}; } catch (e) { _hashesNube = {}; }
+function _guardarHashesNube() { try { localStorage.setItem('digar_nube_hashes', JSON.stringify(_hashesNube)); } catch (e) {} }
+let _mesesNubeConocidos = [];
+let _listenersMesNube = {};
+function _refMesNube(sufijo) { return dbFirestore.collection('pos_datos').doc(_nubeDocId + '_trans_' + sufijo); }
+function _mesDeTransaccion(t) {
+    const ts = (typeof _tsVenta === 'function') ? _tsVenta(t) : 0;
+    if (!ts) return 'sin-fecha';
+    const d = new Date(ts);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+// Parte las transacciones en documentos por mes de maximo ~850 KB de JSON.
+// Si un mes crece demasiado se parte en _p2, _p3... Funcion pura.
+function partirTransaccionesPorMes(lista, maxChars) {
+    maxChars = maxChars || 850000;
+    const porMes = new Map();
+    (Array.isArray(lista) ? lista : []).forEach(t => {
+        if (!t || t.id == null) return;
+        const m = _mesDeTransaccion(t);
+        if (!porMes.has(m)) porMes.set(m, []);
+        porMes.get(m).push(t);
+    });
+    const docs = [];
+    porMes.forEach((arr, mes) => {
+        let parte = 1, actual = [], peso = 2;
+        arr.forEach(t => {
+            const s = JSON.stringify(t).length + 1;
+            if (actual.length && peso + s > maxChars) {
+                docs.push({ sufijo: mes + (parte > 1 ? '_p' + parte : ''), mes, transacciones: actual });
+                parte++; actual = []; peso = 2;
+            }
+            actual.push(t); peso += s;
+        });
+        if (actual.length) docs.push({ sufijo: mes + (parte > 1 ? '_p' + parte : ''), mes, transacciones: actual });
+    });
+    return docs.sort((a, b) => a.sufijo.localeCompare(b.sufijo));
+}
+function _hashTrans(arr) {
+    let suma = 0;
+    (arr || []).forEach(t => { suma += Number(t && t.monto) || 0; });
+    return hashSimple(JSON.stringify(arr || [])) + ':' + (arr ? arr.length : 0) + ':' + Math.round(suma * 100);
+}
+function _avisarNubeUnaVez() {
+    if (_avisoNubeSesion) return;
+    _avisoNubeSesion = true;
+    if (window.toast) window.toast('No se pudo respaldar en la nube. Tus datos locales están a salvo; se reintenta solo.');
+}
+// Aplica datos de la nube fusionando por id (nunca reemplazo total).
+function _aplicarDatosNube(data, transNube) {
+    if (!data) return;
+    sincronizandoDesdeNube = true;
+    try {
         guardarRespaldoPreCambio('nube');
         productos = fusionarPorId(productos, data.productos);
         clientes = fusionarPorId(clientes, (data.clientes || []).filter(c => !esClienteGeneral(c)).map(c => ({ ...c, dias: Array.isArray(c.dias) ? c.dias : [] })));
         if (clienteSeleccionado && !clientes.some(c => normalizarId(c.id) === normalizarId(clienteSeleccionado.id))) clienteSeleccionado = null;
-        transacciones = fusionarPorId(transacciones, data.transacciones);
+        if (Array.isArray(transNube) && transNube.length) transacciones = fusionarPorId(transacciones, transNube);
         configTicket = data.configTicket || configTicket;
+        // Promociones: gana la version mas reciente (pausar/borrar si se refleja).
+        const tsNube = Number(data.promosTs) || 0;
+        let tsLocal = 0;
+        try { tsLocal = Number(localStorage.getItem('digar_promos_nube_ts') || 0); } catch (e) {}
+        if (Array.isArray(data.promos) && tsNube > tsLocal) {
+            promos = data.promos;
+            try {
+                localStorage.setItem('digar_promos', JSON.stringify(promos));
+                localStorage.setItem('digar_promos_nube_ts', String(tsNube));
+                localStorage.setItem('digar_promos_nube_hash', hashSimple(JSON.stringify(promos)));
+            } catch (e) {}
+            try { pmRender(); } catch (e) {}
+        }
         ordenarProductosAlfabetico();
         _escribirSiCambio('yimi_productos', productos);
         _escribirSiCambio('yimi_clientes', clientes);
@@ -2280,48 +2385,113 @@ function escucharCambiosNube() {
         renderVenta();
         renderListaClientesInicio();
         actualizarContadorClientesUI();
-        sincronizandoDesdeNube = false;
-    }, err => console.error('Error escuchando la nube:', err));
+    } finally { sincronizandoDesdeNube = false; }
 }
-
-let _nubeLista = false, _avisoPesoNube = false, _ultPesoCheck = 0;
-function avisarPesoNube() {
-    if (_avisoPesoNube) return;
-    if (Date.now() - _ultPesoCheck < 60000) return;
-    _ultPesoCheck = Date.now();
+async function _bajarMesNube(sufijo) {
     try {
-        if (JSON.stringify({ productos, clientes, transacciones, configTicket }).length > 800000) {
-            _avisoPesoNube = true;
-            if (window.toast) window.toast('La nube está casi llena (límite 1 MB). Haz un respaldo y parte las ventas por mes.');
-            else if (window.toast) window.toast('La nube está casi llena (límite 1 MB). Haz un respaldo.');
+        const ms = await _refMesNube(sufijo).get();
+        if (!ms.exists) return;
+        const md = ms.data();
+        if (!md || !Array.isArray(md.transacciones) || md._origen === instanciaId) return;
+        _hashesNube[sufijo] = _hashTrans(md.transacciones);
+        _guardarHashesNube();
+        const antes = transacciones.length;
+        transacciones = fusionarPorId(transacciones, md.transacciones);
+        if (transacciones.length !== antes) {
+            guardarTransacciones();
+            try { actualizarBadgeCreditos(); } catch (e) {}
         }
-    } catch (e) {}
+    } catch (e) { console.warn('No se pudo bajar el mes ' + sufijo + ' de la nube:', e); }
 }
-let _ultimoPayloadNube = '';
-function subirDatosNube() {
-    if (!firestoreDocRef || sincronizandoDesdeNube || !_nubeLista) return Promise.resolve(false);
-    avisarPesoNube();
-    // FIX 1/16: no subir si nada cambio (hash) y no intentar subir mas de 1 MB.
-    let payload;
-    try { payload = JSON.stringify({ productos, clientes, transacciones, configTicket }); } catch (e) { return Promise.resolve(false); }
-    if (payload === _ultimoPayloadNube) return Promise.resolve(true);
-    if (payload.length > 950000) {
-        if (window.toast) window.toast('La nube está llena (límite 1 MB): no se subió nada. Haz un respaldo y parte las ventas por mes. Tus datos locales están a salvo.');
-        return Promise.resolve(false);
-    }
-    if (payload.length > 800000 && window.toast) window.toast('La nube está casi llena: haz un respaldo pronto.');
-    return firestoreDocRef.set({
-        productos, clientes, transacciones, configTicket,
-        _origen: instanciaId,
-        actualizado: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true }).then(() => { _ultimoPayloadNube = payload; return true; }).catch(e => {
-        console.error('No se pudo guardar en la nube:', e);
-        if (e && e.code === 'permission-denied') { if (window.toast) window.toast('La nube rechazó guardar. Revisa las reglas de Firestore.'); }
-        else if (e && e.code === 'invalid-argument') { if (window.toast) window.toast('La nube se llenó (límite 1 MB) y ya no puede guardar. Haz un respaldo.'); }
-        return false;
+function _escucharMesesNube(lista) {
+    (lista || []).forEach(sufijo => {
+        if (_listenersMesNube[sufijo] || !dbFirestore || !_nubeDocId) return;
+        _listenersMesNube[sufijo] = true;
+        _refMesNube(sufijo).onSnapshot(snap => {
+            if (!snap.exists) return;
+            const md = snap.data();
+            if (!md || !Array.isArray(md.transacciones) || md._origen === instanciaId) return;
+            _hashesNube[sufijo] = _hashTrans(md.transacciones);
+            _guardarHashesNube();
+            const antes = transacciones.length;
+            transacciones = fusionarPorId(transacciones, md.transacciones);
+            if (transacciones.length !== antes) {
+                guardarTransacciones();
+                try { actualizarBadgeCreditos(); } catch (e) {}
+            }
+        }, err => console.error('Error escuchando el mes ' + sufijo + ' de la nube:', err));
     });
 }
-const subirDatosNubeDebounced = debounce(subirDatosNube, 800);
+let _subiendoNube = false, _subidaNubePendiente = false;
+async function subirDatosNube() {
+    if (!firestoreDocRef || sincronizandoDesdeNube || !_nubeLista) return false;
+    if (_subiendoNube) { _subidaNubePendiente = true; return true; }
+    _subiendoNube = true;
+    try {
+        // 1) Meses de transacciones que cambiaron (hash): leer-unir-escribir
+        //    para no pisar ventas que otro telefono haya subido del mismo mes.
+        const docs = partirTransaccionesPorMes(transacciones);
+        for (const d of docs) {
+            if (_hashesNube[d.sufijo] === _hashTrans(d.transacciones)) continue;
+            let union = d.transacciones;
+            const snap = await _refMesNube(d.sufijo).get();
+            if (snap.exists) {
+                const nd = snap.data();
+                if (nd && Array.isArray(nd.transacciones) && nd._origen !== instanciaId) {
+                    union = fusionarPorId(d.transacciones, nd.transacciones);
+                    if (union.length !== d.transacciones.length) {
+                        transacciones = fusionarPorId(transacciones, nd.transacciones);
+                        guardarTransacciones();
+                    }
+                }
+            }
+            await _refMesNube(d.sufijo).set({
+                transacciones: union, mes: d.mes, total: union.length,
+                _origen: instanciaId,
+                actualizado: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            _hashesNube[d.sufijo] = _hashTrans(union);
+            _guardarHashesNube();
+        }
+        _mesesNubeConocidos = [...new Set([..._mesesNubeConocidos, ...docs.map(d => d.sufijo)])];
+        // 2) Documento principal (chico). Se borra el campo viejo de
+        //    transacciones ya que los meses quedaron guardados arriba.
+        const promosJson = JSON.stringify(promos || []);
+        const promosHash = hashSimple(promosJson);
+        let promosTs = 0;
+        try { promosTs = Number(localStorage.getItem('digar_promos_nube_ts') || 0); } catch (e) {}
+        try {
+            if (localStorage.getItem('digar_promos_nube_hash') !== promosHash) {
+                promosTs = Date.now();
+                localStorage.setItem('digar_promos_nube_ts', String(promosTs));
+                localStorage.setItem('digar_promos_nube_hash', promosHash);
+            }
+        } catch (e) {}
+        const mesesTrans = docs.map(d => d.sufijo);
+        const mainHash = hashSimple(JSON.stringify({ productos, clientes, configTicket, promos: promos || [], promosTs, mesesTrans }));
+        if (_hashesNube.__main !== mainHash) {
+            await firestoreDocRef.set({
+                productos, clientes, configTicket,
+                promos: promos || [], promosTs, mesesTrans, formatoNube: 2,
+                transacciones: firebase.firestore.FieldValue.delete(),
+                _origen: instanciaId,
+                actualizado: firebase.firestore.FieldValue.serverTimestamp()
+            }, { merge: true });
+            _hashesNube.__main = mainHash;
+            _guardarHashesNube();
+        }
+        _escucharMesesNube(mesesTrans);
+        return true;
+    } catch (e) {
+        console.warn('No se pudo guardar en la nube (lo local sigue a salvo):', e);
+        _avisarNubeUnaVez();
+        return false;
+    } finally {
+        _subiendoNube = false;
+        if (_subidaNubePendiente) { _subidaNubePendiente = false; setTimeout(subirDatosNube, 400); }
+    }
+}
+const subirDatosNubeDebounced = debounce(subirDatosNube, 1200);
 
 // ==================== FIXES DIGAR (2026-11-06) ====================
 // FIX 6: IDs unicos: timestamp base36 + contador por sesion + aleatorio.
@@ -6959,33 +7129,43 @@ async function sincronizarFotosCatalogo(manual) {
     if (!manual) {
         let ts = 0;
         try { ts = Number(localStorage.getItem('digar_fotos_sync_ts') || 0); } catch (e) {}
-        if (Date.now() - ts < 24 * 3600 * 1000 && Object.keys(fotosMeta).length) return; // ya se revisó hoy
+        if (Date.now() - ts < 15 * 60 * 1000 && Object.keys(fotosMeta).length) return; // revisado hace poco
     }
     if (!navigator.onLine) { if (manual) alert('Sin internet. Las fotos se actualizan cuando haya conexión.'); return; }
     sincFotosEnCurso = true;
     const banner = $('banner-fotos');
     const msg = t => { if (banner) { banner.style.display = t ? 'block' : 'none'; banner.innerText = t || ''; } };
     try {
-        msg('Revisando fotos del catálogo…');
         const base = `https://firestore.googleapis.com/v1/projects/${CATALOGO_PROJECT_ID}/databases/(default)/documents`;
         const key = CATALOGO_API_KEY ? `key=${encodeURIComponent(CATALOGO_API_KEY)}` : '';
         // 1) Lista liviana (sin fotos): código + fecha de cambio de cada producto
         const lista = [];
         let token = '';
         do {
-            const url = `${base}/productos?pageSize=300&mask.fieldPaths=code${key ? '&' + key : ''}${token ? '&pageToken=' + encodeURIComponent(token) : ''}`;
+            const url = `${base}/productos?pageSize=300&mask.fieldPaths=code&mask.fieldPaths=imageTs${key ? '&' + key : ''}${token ? '&pageToken=' + encodeURIComponent(token) : ''}`;
             const r = await conTiempoLimite(fetch(url), 15000, 'tiempo_red');
             if (!r.ok) throw new Error('HTTP ' + r.status);
             const j = await r.json();
             (j.documents || []).forEach(d => {
                 const c = valorFirestore((d.fields || {}).code);
-                if (c) lista.push({ code: String(c).trim().toUpperCase(), name: d.name, upd: d.updateTime });
+                const its = valorFirestore((d.fields || {}).imageTs);
+                if (c) lista.push({ code: String(c).trim().toUpperCase(), name: d.name, upd: d.updateTime, imageTs: Number(its) || 0 });
             });
             token = j.nextPageToken || '';
         } while (token);
 
-        // 2) Solo se bajan las fotos nuevas o que cambiaron
-        const cambiados = lista.filter(x => fotosMeta[x.code] !== x.upd);
+        // 2) Solo se bajan las fotos nuevas o que cambiaron. La clave es imageTs
+        //    (se actualiza en el catálogo solo cuando cambia la foto), así los
+        //    cambios de precio/stock que manda el POS no rebajan fotos.
+        const claveFoto = x => x.imageTs ? ('ts:' + x.imageTs) : null;
+        const cambiados = lista.filter(x => {
+            const k = claveFoto(x);
+            if (k) return fotosMeta[x.code] !== k;
+            if (manual) return fotosMeta[x.code] !== x.upd && fotosMeta[x.code] !== 'legacy';
+            return !(x.code in fotosMeta);
+        });
+        const clavePorDoc = {};
+        lista.forEach(x => { clavePorDoc[x.name] = claveFoto(x) || (manual ? x.upd : 'legacy'); });
         let hechos = 0;
         for (let i = 0; i < cambiados.length; i += 20) {
             const grupo = cambiados.slice(i, i + 20);
@@ -7003,7 +7183,7 @@ async function sincronizarFotosCatalogo(manual) {
                 const f = it.found.fields || {};
                 const code = String(valorFirestore(f.code) || '').trim().toUpperCase();
                 const img = valorFirestore(f.image);
-                if (code) guardar.push({ code, image: (typeof img === 'string' && /^(data:image\/|https?:\/\/)/i.test(img)) ? img : '', updateTime: it.found.updateTime });
+                if (code) guardar.push({ code, image: (typeof img === 'string' && /^(data:image\/|https?:\/\/)/i.test(img)) ? img : '', updateTime: clavePorDoc[it.found.name] || it.found.updateTime });
             });
             for (const g of guardar) { try { g.image = await reducirFoto(g.image); } catch (e) {} }
             await fotosGuardar(guardar);
@@ -7758,44 +7938,200 @@ async function descargarCatalogoStock() {
     return docs;
 }
 
-async function sincronizarStockCatalogo() {
-    if (_catStockRunning) return;
+// -------------------- SINCRONIZACIÓN AUTOMÁTICA POS <-> CATÁLOGO --------------------
+// Con la activación única de arriba (misma cuenta admin, mismo token), en
+// segundo plano y solo con internet: productos nuevos, precios, stock y
+// promociones van del POS al catálogo; las fotos nuevas del catálogo bajan al
+// POS. Firma (hash) + debounce para no gastar datos ni frenar ventas. Si no
+// está activado, nada de esto corre y la app funciona igual que antes.
+let _catAutoTimer = null, _catAutoRunning = false, _catAutoPendiente = false;
+let _catAutoUltimaFirma = '', _catAutoUltimoRun = 0;
+
+function _firmaCatalogoAuto() {
+    const prods = (productos || []).map(p => [
+        String(p.sku || '').trim().toUpperCase(), p.nombre || '',
+        Number(p.precio) || 0, Number(p.stock) || 0, p.categoria || ''
+    ].join('|')).sort().join(';');
+    return hashSimple(prods + '#' + JSON.stringify(promos || []));
+}
+
+// Lo que se publica de promociones: solo las encendidas (on). El catálogo
+// filtra además por vigencia (from/to). Incluye foto de datos del producto
+// (clave, nombre, precio normal) para que el catálogo pinte sin cruzar nada.
+function _payloadPromosCatalogo() {
+    return (promos || []).filter(p => p && p.on).map(p => {
+        const pr = (p.ids || []).map(id => productos.find(x => String(x.id) === String(id))).filter(Boolean);
+        return {
+            id: String(p.id), name: p.name || '', mix: !!p.mix,
+            from: p.from || '', to: p.to || '',
+            tiers: (p.tiers || []).filter(t => Number(t.q) >= 2 && Number(t.p) > 0)
+                .map(t => ({ q: Number(t.q), p: Number(t.p) })).sort((a, b) => a.q - b.q),
+            productos: pr.map(x => ({
+                sku: String(x.sku || '').trim().toUpperCase(),
+                nombre: x.nombre || '', precio: Number(x.precio) || 0
+            }))
+        };
+    }).filter(p => p.tiers.length && p.productos.length);
+}
+
+async function descargarCatalogoAuto() {
+    const base = `https://firestore.googleapis.com/v1/projects/${CATALOGO_PROJECT_ID}/databases/(default)/documents/productos`;
+    const key = CATALOGO_API_KEY || localStorage.getItem('digar_cat_apikey') || '';
+    const kq = key ? `&key=${encodeURIComponent(key)}` : '';
+    const mask = ['code', 'price', 'precio', 'outOfStock', 'name', 'category', 'imageTs']
+        .map(c => `mask.fieldPaths=${encodeURIComponent(c)}`).join('&');
+    const docs = [];
+    let token = '';
+    do {
+        const url = `${base}?pageSize=300&${mask}${kq}${token ? '&pageToken=' + encodeURIComponent(token) : ''}`;
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        (j.documents || []).forEach(d => {
+            const obj = { __name: d.name, __raw: d.fields || {} };
+            Object.keys(d.fields || {}).forEach(k => { obj[k] = valorFirestore(d.fields[k]); });
+            docs.push(obj);
+        });
+        token = j.nextPageToken || '';
+    } while (token);
+    return docs;
+}
+
+async function _commitCatalogo(token, writes) {
+    const url = `https://firestore.googleapis.com/v1/projects/${CATALOGO_PROJECT_ID}/databases/(default)/documents:commit`;
+    for (let i = 0; i < writes.length; i += 400) {
+        const r = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+            body: JSON.stringify({ writes: writes.slice(i, i + 400) })
+        });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+    }
+}
+
+async function sincronizarCatalogoAuto(forzar) {
+    if (_catAutoRunning) { _catAutoPendiente = true; return; }
     const cfg = catStockCfg();
     if (!cfg || !cfg.enabled) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    _catStockRunning = true;
+    const firma = _firmaCatalogoAuto();
+    const ahora = Date.now();
+    const tocaFotos = ahora - (cfg.lastFotosCheck || 0) > 15 * 60 * 1000;
+    if (!forzar && firma === _catAutoUltimaFirma && !tocaFotos) return;
+    if (!forzar && ahora - _catAutoUltimoRun < 60000) { programarSyncCatalogoAuto(65000); return; }
+    _catAutoRunning = true;
+    _catAutoUltimoRun = ahora;
     try {
         const token = await catIdToken();
         if (!token) return;
-        const items = await descargarCatalogoStock();
-        const r = calcularCambiosStock(items, productos);
-        if (!r.cambios.length) { cfg.lastSync = Date.now(); cfg.lastMsg = 'Sin cambios: el catálogo ya refleja tu stock.'; catStockGuardarCfg(cfg); return; }
-        const base = `https://firestore.googleapis.com/v1/projects/${CATALOGO_PROJECT_ID}/databases/(default)/documents`;
-        let ok = 0; const fallos = [];
-        for (let i = 0; i < r.cambios.length; i++) {
-            const c = r.cambios[i];
-            try {
-                const docPath = c.doc.replace(/^.*\/documents\//, '');
-                const url = `${base}/${docPath}?updateMask.fieldPaths=outOfStock&currentDocument.exists=true`;
-                const rp = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ fields: { outOfStock: { booleanValue: c.nuevoAgotado } } }) });
-                if (!rp.ok) throw new Error('HTTP ' + rp.status);
-                ok++;
-            } catch (e) { fallos.push(`${c.sku} (${e.message})`); }
+        const items = await descargarCatalogoAuto();
+        const writes = [];
+        const resumen = [];
+        const docBase = `projects/${CATALOGO_PROJECT_ID}/databases/(default)/documents`;
+        // Precios (el POS manda)
+        const rp = calcularCambiosPrecios(items, productos);
+        rp.cambios.forEach(c => writes.push({
+            update: { name: c.doc, fields: { [c.campo]: valorPrecioFirestore(c.raw, c.nuevo) } },
+            updateMask: { fieldPaths: [c.campo] }, currentDocument: { exists: true }
+        }));
+        if (rp.cambios.length) resumen.push(rp.cambios.length + ' precio(s)');
+        // Stock / agotados (el POS manda)
+        const rs = calcularCambiosStock(items, productos);
+        rs.cambios.forEach(c => writes.push({
+            update: { name: c.doc, fields: { outOfStock: { booleanValue: c.nuevoAgotado } } },
+            updateMask: { fieldPaths: ['outOfStock'] }, currentDocument: { exists: true }
+        }));
+        if (rs.cambios.length) resumen.push(rs.cambios.length + ' agotado(s)');
+        // Productos nuevos (sin foto; la foto se pone en el catálogo y baja sola)
+        let rn = { nuevos: [] };
+        if (calcularNuevosParaCatalogo(items, productos, []).nuevos.length) {
+            const cats = await categoriasDelCatalogo();
+            rn = calcularNuevosParaCatalogo(items, productos, cats);
         }
+        const t0 = Date.now();
+        rn.nuevos.forEach((c, i) => {
+            const id = String(t0 + i);
+            const pPos = productos.find(x => String(x.sku || '').trim().toUpperCase() === c.sku);
+            writes.push({
+                update: {
+                    name: `${docBase}/productos/${id}`,
+                    fields: {
+                        id: { stringValue: id },
+                        name: { stringValue: c.nombre },
+                        code: { stringValue: c.sku },
+                        price: Number.isInteger(c.precio) ? { integerValue: String(c.precio) } : { doubleValue: c.precio },
+                        pieces: { stringValue: '' },
+                        category: { stringValue: c.categoria },
+                        image: { stringValue: '' },
+                        imageTs: { integerValue: '0' },
+                        outOfStock: { booleanValue: !(pPos && Number(pPos.stock) > 0) }
+                    }
+                },
+                currentDocument: { exists: false }
+            });
+        });
+        if (rn.nuevos.length) resumen.push(rn.nuevos.length + ' producto(s) nuevo(s)');
+        // Promociones: un solo documento productos/promociones que el catálogo lee
+        const payloadPromos = _payloadPromosCatalogo();
+        const promosJson = JSON.stringify(payloadPromos);
+        const promosHash = hashSimple(promosJson);
+        let promosHashPendiente = null;
+        if (cfg.promosHash !== promosHash) {
+            writes.push({
+                update: {
+                    name: `${docBase}/productos/promociones`,
+                    fields: {
+                        promosJson: { stringValue: promosJson },
+                        actualizado: { integerValue: String(Date.now()) }
+                    }
+                },
+                updateMask: { fieldPaths: ['promosJson', 'actualizado'] }
+            });
+            promosHashPendiente = promosHash;
+            resumen.push('promociones (' + payloadPromos.length + ')');
+        }
+        if (writes.length) await _commitCatalogo(token, writes);
+        if (promosHashPendiente) cfg.promosHash = promosHashPendiente;
+        _catAutoUltimaFirma = firma;
         cfg.lastSync = Date.now();
-        cfg.lastMsg = `Catálogo actualizado: ${ok} producto(s)${fallos.length ? ' · fallaron: ' + fallos.join(', ') : ''}.`;
+        cfg.lastMsg = resumen.length
+            ? 'Catálogo actualizado solo: ' + resumen.join(', ') + '.'
+            : 'Sin cambios: el catálogo ya está al día.';
         catStockGuardarCfg(cfg);
         const st = $('stock-cat-estado'); if (st) st.innerText = cfg.lastMsg;
+        // Fotos nuevas del catálogo -> POS (chequeo ligero cada 15 min)
+        if (tocaFotos || forzar) {
+            cfg.lastFotosCheck = Date.now();
+            catStockGuardarCfg(cfg);
+            sincronizarFotosCatalogo(false);
+        }
     } catch (e) {
-        console.warn('[DIGAR] sync stock catálogo', e);
-    } finally { _catStockRunning = false; }
+        console.warn('[DIGAR] sincronización automática con el catálogo', e);
+        const cfg2 = catStockCfg();
+        if (cfg2) { cfg2.lastMsg = 'No se pudo sincronizar con el catálogo; se reintenta solo cuando haya internet.'; catStockGuardarCfg(cfg2); }
+    } finally {
+        _catAutoRunning = false;
+        if (_catAutoPendiente) { _catAutoPendiente = false; programarSyncCatalogoAuto(5000); }
+    }
 }
 
-function programarSyncStockCatalogo() {
+function programarSyncCatalogoAuto(espera) {
     const cfg = catStockCfg();
     if (!cfg || !cfg.enabled) return;
-    if (_catStockTimer) clearTimeout(_catStockTimer);
-    _catStockTimer = setTimeout(sincronizarStockCatalogo, 5000);
+    if (_catAutoTimer) clearTimeout(_catAutoTimer);
+    _catAutoTimer = setTimeout(() => sincronizarCatalogoAuto(false), espera || 15000);
+}
+// Nombre anterior: guardarTodo() ya lo llama en cada guardado.
+function programarSyncStockCatalogo() { programarSyncCatalogoAuto(15000); }
+// Botón "Sincronizar ahora" del modal.
+function sincronizarStockCatalogo() {
+    const cfg = catStockCfg();
+    if (!cfg || !cfg.enabled) {
+        const st = $('stock-cat-estado');
+        if (st) st.innerText = 'Primero actívalo con tu cuenta de administrador del catálogo.';
+        return;
+    }
+    sincronizarCatalogoAuto(true);
 }
 
 function abrirStockAutoCatalogo() {
@@ -7804,7 +8140,7 @@ function abrirStockAutoCatalogo() {
     $('stock-cat-email').value = cfg.email || localStorage.getItem('digar_cat_email') || '';
     $('stock-cat-pass').value = '';
     $('stock-cat-activo').checked = !!cfg.enabled;
-    $('stock-cat-estado').innerText = cfg.lastMsg || (cfg.enabled ? 'Activado. Se actualiza solo al vender o ajustar stock.' : 'Sin activar. Entra una vez con tu cuenta de administrador del catálogo y queda automático.');
+    $('stock-cat-estado').innerText = cfg.lastMsg || (cfg.enabled ? 'Activado. Productos, precios, stock, promociones y fotos se sincronizan solos.' : 'Sin activar. Entra una vez con tu cuenta de administrador del catálogo y queda automático.');
 }
 
 async function activarStockAutoCatalogo() {
@@ -7817,7 +8153,8 @@ async function activarStockAutoCatalogo() {
     st.innerText = 'Iniciando sesión…';
     try {
         const rl = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password: pass, returnSecureToken: true })
         });
         const jl = await rl.json();
@@ -7828,12 +8165,13 @@ async function activarStockAutoCatalogo() {
         }
         try { localStorage.setItem('digar_cat_email', email); } catch (e) {}
         $('stock-cat-pass').value = '';
-        catStockGuardarCfg({ email, refreshToken: jl.refreshToken, idToken: jl.idToken, idExp: Date.now() + (Number(jl.expiresIn) || 3600) * 1000, enabled: true, lastSync: null, lastMsg: '' });
+        const cfgPrevia = catStockCfg() || {};
+        catStockGuardarCfg({ email, refreshToken: jl.refreshToken, idToken: jl.idToken, idExp: Date.now() + (Number(jl.expiresIn) || 3600) * 1000, enabled: true, lastSync: null, lastMsg: '', promosHash: cfgPrevia.promosHash || null, lastFotosCheck: 0 });
         $('stock-cat-activo').checked = true;
-        st.innerText = 'Listo. Sincronizando stock ahora…';
-        await sincronizarStockCatalogo();
+        st.innerText = 'Listo. Sincronizando ahora…';
+        await sincronizarCatalogoAuto(true);
         const cfg = catStockCfg();
-        st.innerText = cfg.lastMsg || 'Activado. Se actualiza solo al vender o ajustar stock.';
+        st.innerText = (cfg && cfg.lastMsg) || 'Activado. Todo se sincroniza solo cuando haya internet.';
     } catch (e) {
         console.error(e);
         st.innerText = 'No se pudo activar: ' + e.message;
@@ -7845,12 +8183,13 @@ function desactivarStockAutoCatalogo() {
     cfg.enabled = false;
     catStockGuardarCfg(cfg);
     $('stock-cat-activo').checked = false;
-    $('stock-cat-estado').innerText = 'Desactivado. El catálogo ya no se actualiza solo.';
+    $('stock-cat-estado').innerText = 'Desactivado. El catálogo ya no se sincroniza solo.';
 }
 
-// Arranque: si está activado, reconciliar una vez al abrir la app y al volver el internet.
-setTimeout(function () { try { const c = catStockCfg(); if (c && c.enabled) sincronizarStockCatalogo(); } catch (e) {} }, 15000);
-window.addEventListener('online', function () { setTimeout(function () { try { const c = catStockCfg(); if (c && c.enabled) sincronizarStockCatalogo(); } catch (e) {} }, 3000); });
+// Arranque, regreso de internet y revisión ligera cada 30 min con la app abierta.
+setTimeout(function () { try { const c = catStockCfg(); if (c && c.enabled) sincronizarCatalogoAuto(false); } catch (e) {} }, 15000);
+window.addEventListener('online', function () { setTimeout(function () { try { const c = catStockCfg(); if (c && c.enabled) sincronizarCatalogoAuto(false); } catch (e) {} }, 3000); });
+setInterval(function () { try { const c = catStockCfg(); if (c && c.enabled && !document.hidden) sincronizarCatalogoAuto(false); } catch (e) {} }, 30 * 60 * 1000);
 
 // -------------------- IMPRESIÓN BLUETOOTH --------------------
 const UUIDS_IMPRESORA = [
@@ -9937,7 +10276,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-11-a';
+const APP_BUILD = '2026-12-15-a';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

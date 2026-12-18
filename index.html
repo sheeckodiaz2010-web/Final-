@@ -765,6 +765,10 @@ body{animation:none!important}
                     <span class="ajuste-icono"><svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg></span>
                     <span style="display:block;min-width:0;"><span class="ajuste-label">Catálogo</span></span>
                 </button>
+                <button onclick="imprimirQrCatalogo()" class="ajuste-card">
+                    <span class="ajuste-icono"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm13-2h3v3h-3v-3zm-5 5h3v3h-3v-3zm5 0h3v3h-3v-3z"/></svg></span>
+                    <span style="display:block;min-width:0;"><span class="ajuste-label">Imprimir QR del catálogo</span><span class="ajuste-sub">Ticket para clientes &gt;</span></span>
+                </button>
                 <button onclick="if(typeof abrirAsistente==='function'){abrirAsistente()}else{alert('Falta subir asistente.js a GitHub junto al index.html')}" class="ajuste-card">
                     <span class="ajuste-icono" style="font-size:26px;line-height:30px;">🧠</span>
                     <span style="display:block;min-width:0;"><span class="ajuste-label">Asistente</span><span class="ajuste-sub" id="asistente-sub" style="color:#2563eb;">Abrir &gt;</span></span>
@@ -8500,7 +8504,7 @@ const padLeft = (s, len) => { s = String(s); return s.length >= len ? s.slice(-l
 // QR del catálogo en el ticket de venta (ESC/POS GS ( k, modelo 2, corrección M).
 // La URL también se imprime en texto por si la impresora no soporta QR.
 const CATALOGO_URL_QR = 'https://sheeckodiaz2010-web.github.io/Catalago/';
-function comandosQrCatalogo() {
+function comandosQrCatalogo(tamanoModulo) {
     const datos = new TextEncoder().encode(CATALOGO_URL_QR);
     const out = [];
     const gs = (fn, extra) => {
@@ -8508,7 +8512,7 @@ function comandosQrCatalogo() {
         return new Uint8Array([0x1D, 0x28, 0x6B, cuerpo.length & 0xFF, (cuerpo.length >> 8) & 0xFF].concat(cuerpo));
     };
     out.push(gs(0x41, [0x32]));          // Modelo 2
-    out.push(gs(0x43, [0x06]));          // Tamaño del módulo: 6
+    out.push(gs(0x43, [tamanoModulo || 0x06])); // Tamaño del módulo: 6 en ticket de venta, 8 en ticket QR solo
     out.push(gs(0x45, [0x31]));          // Corrección de errores M (15%)
     const largoGuardar = datos.length + 3; // cn + fn + m + datos
     const guardar = new Uint8Array(8 + datos.length);
@@ -8638,6 +8642,52 @@ async function enviarImpresionTicketESC_POS(t, opciones) {
     cmds.push(enc(`\n\n\n`));
 
     await enviarComandosImpresora(cmds, opciones);
+}
+
+// Ticket solo con el QR del catálogo (botón en Ajustes), sin venta.
+// Mismo formato térmico de 32 columnas y misma impresora que el ticket de venta;
+// limpiarTxt quita acentos y emojis que la impresora no soporta.
+async function imprimirQrCatalogo() {
+    const encoder = new TextEncoder();
+    const enc = (s) => encoder.encode(limpiarTxt(s));
+    const negrita = (on) => new Uint8Array([0x1B, 0x45, on ? 0x01 : 0x00]);
+    const tamano = (n) => new Uint8Array([0x1D, 0x21, n]); // 0x11 doble ancho y alto, 0x01 doble alto, 0x00 normal
+    const cmds = [
+        new Uint8Array([0x1B, 0x40]),       // ESC @ Reset
+        new Uint8Array([0x1B, 0x61, 0x01])  // Centrado
+    ];
+    cmds.push(enc(`\n--------------------------------\n`));
+    cmds.push(negrita(true));
+    cmds.push(tamano(0x11));
+    cmds.push(enc(`D I G A R\n`));
+    cmds.push(tamano(0x00));
+    cmds.push(negrita(false));
+    cmds.push(enc(`Distribuidora de dulces\n`));
+    cmds.push(enc(`al mayoreo\n`));
+    cmds.push(enc(`--------------------------------\n`));
+    cmds.push(negrita(true));
+    cmds.push(tamano(0x01));
+    cmds.push(enc(`ESCANEA Y MIRA\n`));
+    cmds.push(enc(`NUESTRO CATALOGO\n`));
+    cmds.push(tamano(0x00));
+    cmds.push(negrita(false));
+    comandosQrCatalogo(0x08).forEach(c => cmds.push(c)); // QR grande, generado local (offline)
+    cmds.push(enc(`\nsheeckodiaz2010-web.github.io\n`));
+    cmds.push(enc(`/Catalago/\n`));
+    cmds.push(enc(`--------------------------------\n`));
+    cmds.push(negrita(true));
+    cmds.push(enc(`WhatsApp\n`));
+    cmds.push(tamano(0x11));
+    cmds.push(enc(`861 126 1265\n`));
+    cmds.push(tamano(0x00));
+    cmds.push(negrita(false));
+    cmds.push(enc(`Sabinas - Agujita - Cloete\n`));
+    cmds.push(enc(`Rosita - Palau - Muzquiz\n`));
+    cmds.push(negrita(true));
+    cmds.push(enc(`\nGracias por tu compra!\n`));
+    cmds.push(negrita(false));
+    cmds.push(enc(`\n\n\n`));
+    await enviarComandosImpresora(cmds);
 }
 
 function obtenerIngresosFiltradosPreliq() {
@@ -10276,7 +10326,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-15-a';
+const APP_BUILD = '2026-12-18-a';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

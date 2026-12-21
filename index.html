@@ -1314,12 +1314,12 @@ body{animation:none!important}
         </div>
     </div>
 
-    <!-- Modal checklist camioneta (cada 3 días, bloquea hasta completar) -->
+    <!-- Modal checklist camioneta (lunes, miércoles y viernes, bloquea hasta completar) -->
     <div id="modal-camioneta" class="fixed inset-0 bg-black/70 z-[9998] hidden flex items-center justify-center p-4">
         <div class="bg-white rounded-3xl p-5 w-full max-w-md space-y-3 max-h-[92vh] overflow-y-auto">
             <div class="text-center border-b pb-2">
                 <h3 class="font-bold text-lg">🚐 Revisión de la camioneta</h3>
-                <p class="text-xs text-gray-500 mt-1">Hoy toca — se revisa cada 3 días. Márcalo todo para seguir vendiendo.</p>
+                <p class="text-xs text-gray-500 mt-1">Hoy toca — se revisa lunes, miércoles y viernes. Márcalo todo para seguir vendiendo.</p>
                 <p id="camioneta-ultima" class="text-xs text-gray-400 mt-1"></p>
             </div>
             <label class="flex items-center gap-3 p-4 rounded-2xl border border-gray-200 bg-gray-50 active:bg-gray-100">
@@ -9948,9 +9948,9 @@ function iniciarBloqueoInactividad() {
     });
 }
 
-// -------------------- CHECKLIST CAMIONETA (cada 3 días) --------------------
-// Al entrar en la mañana, si pasaron 3 días o más desde la última revisión,
-// aparece el checklist y no deja avanzar hasta marcar los 4 puntos.
+// -------------------- CHECKLIST CAMIONETA (lunes, miércoles y viernes) --------------------
+// Al entrar en la mañana de lunes, miércoles o viernes, si hoy aún no se
+// registra la revisión, aparece el checklist y no deja avanzar hasta marcar los 4 puntos.
 // Se guarda solo la fecha de la última revisión en el teléfono.
 const CAMIONETA_KEY = 'digar_camioneta_ultima';
 function _camionetaFechaHoy() {
@@ -9968,7 +9968,9 @@ function _camionetaDiasDesde() {
     } catch (e) { return Infinity; }
 }
 function verificarChecklistCamioneta() {
-    if (_camionetaDiasDesde() < 3) return; // aún no tocan los 3 días
+    const diaSemana = new Date().getDay(); // 1=lunes, 3=miércoles, 5=viernes
+    if ([1, 3, 5].indexOf(diaSemana) === -1) return; // hoy no toca revisión
+    if (localStorage.getItem(CAMIONETA_KEY) === _camionetaFechaHoy()) return; // ya se revisó hoy
     if (document.getElementById('pantalla-login')) return; // todavía no entra
     const m = $('modal-camioneta');
     if (!m) return;
@@ -10326,7 +10328,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-18-a';
+const APP_BUILD = '2026-12-21-a';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

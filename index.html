@@ -145,7 +145,7 @@ body.en-inicio{padding-bottom:0 !important}
 body.modo-botones nav.fixed.bottom-0{display:none !important}
 body.modo-botones #vista-venta .bottom-16{bottom:calc(12px + env(safe-area-inset-bottom,0px)) !important}
 body.modo-botones #txt-modo{font-size:14px;font-weight:800}
-.home-grid{height:calc(100dvh - var(--hdr-h,96px) - 32px - env(safe-area-inset-bottom,0px));min-height:560px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1.1fr 1fr 1fr .9fr;gap:12px}
+.home-grid{height:calc(100dvh - var(--hdr-h,96px) - 116px - env(safe-area-inset-bottom,0px));min-height:560px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1.1fr 1fr 1fr .9fr;gap:12px}
 .tile-d{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:20px 12px 16px;border:0;border-radius:28px;color:#fff;box-shadow:0 6px 16px rgba(0,0,0,.18);transition:transform .08s ease;touch-action:manipulation;-webkit-tap-highlight-color:transparent;min-width:0}
 .tile-d:active{opacity:.92}
 .tile-d svg{width:56%;max-width:140px;flex:1;min-height:0;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
@@ -158,6 +158,7 @@ body.modo-botones #txt-modo{font-size:14px;font-weight:800}
 .t-ajustes{background:linear-gradient(160deg,#a3adcf,#6f7aa8)}
 .t-creditos{background:linear-gradient(160deg,#fb923c,#ea580c)}
 .tb-a{color:#ea580c}
+.tb-s{color:#0f766e;background:#fff;font-weight:900;font-size:12px;padding:4px 9px;border-radius:99px}
 #icono-offline{display:none;align-items:center;gap:4px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:11px;font-weight:900;padding:4px 8px;border-radius:99px;white-space:nowrap}
 #icono-offline.on{display:inline-flex}
 #badge-actualizacion{display:none;align-items:center;gap:4px;background:#16a34a;color:#fff;border:0;font-size:11px;font-weight:900;padding:5px 10px;border-radius:99px;white-space:nowrap;box-shadow:0 2px 8px rgba(22,163,74,.35);min-height:28px}
@@ -440,6 +441,11 @@ body{animation:none!important}
                     <div><div class="tn">Créditos</div><div class="td" id="ini-sub-cred"> </div></div>
                 </button>
             </div>
+            <button type="button" onclick="abrirRecuerdaSubir()" style="width:100%;margin-top:12px;border:0;border-radius:24px;padding:16px 18px;background:linear-gradient(160deg,#14b8a6,#0f766e);color:#fff;box-shadow:0 6px 16px rgba(0,0,0,.18);display:flex;align-items:center;gap:14px;text-align:left;touch-action:manipulation;-webkit-tap-highlight-color:transparent">
+                <span style="font-size:34px;line-height:1">📦</span>
+                <span style="flex:1;min-width:0"><span style="display:block;font-size:20px;font-weight:900">Recuerda subir</span><span id="ini-sub-subir" style="display:block;font-size:13px;font-weight:700;opacity:.92">Lo que vendiste hoy, para reponer la camioneta</span></span>
+                <span class="tb-s" id="ini-bad-subir" style="display:none"></span>
+            </button>
         </div>
 
         <!-- VISTA PROMOCIONES -->
@@ -760,6 +766,10 @@ body{animation:none!important}
                 <button onclick="cambiarVista('ganancia')" class="ajuste-card">
                     <span class="ajuste-icono" style="font-size:26px;line-height:30px;">💰</span>
                     <span style="display:block;min-width:0;"><span class="ajuste-label">Mi ganancia</span></span>
+                </button>
+                <button onclick="abrirRecuerdaSubir()" class="ajuste-card">
+                    <span class="ajuste-icono" style="font-size:26px;line-height:30px;">📦</span>
+                    <span style="display:block;min-width:0;"><span class="ajuste-label">Recuerda subir</span><span class="ajuste-sub">Reponer la camioneta &gt;</span></span>
                 </button>
                 <button onclick="abrirMenuCatalogo()" class="ajuste-card">
                     <span class="ajuste-icono"><svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg></span>
@@ -1339,6 +1349,20 @@ body{animation:none!important}
                 <span><span class="font-bold text-base block">💡 Luces</span><span class="text-xs text-gray-500">Delanteras y traseras, que prendan las dos</span></span>
             </label>
             <button id="camioneta-listo" onclick="camionetaCompletar()" disabled class="w-full bg-green-600 disabled:bg-gray-300 text-white font-bold py-4 rounded-2xl text-base">✅ Ya revisé todo</button>
+        </div>
+    </div>
+
+    <!-- Modal Recuerda subir: lo vendido hoy para reponer la camioneta -->
+    <div id="modal-recuerda-subir" class="fixed inset-0 bg-black/50 z-50 hidden flex flex-col justify-end max-w-md mx-auto">
+        <div class="bg-white rounded-t-3xl p-5 space-y-3 flex flex-col" style="max-height:92vh">
+            <div class="flex justify-between items-center border-b pb-2">
+                <h3 class="font-bold text-base">📦 Recuerda subir</h3>
+                <button onclick="cerrarModal('modal-recuerda-subir')" class="text-gray-400 font-bold text-xl" aria-label="Cerrar">×</button>
+            </div>
+            <p id="rs-resumen" class="text-sm font-bold text-gray-700"></p>
+            <div id="rs-lista" class="overflow-y-auto flex-1 space-y-2" style="min-height:0"></div>
+            <p class="text-[11px] text-gray-400">Palomea lo que ya subiste a la camioneta. Lo que no palomees queda pendiente para mañana.</p>
+            <button onclick="cerrarModal('modal-recuerda-subir')" class="w-full bg-green-600 text-white font-bold py-3 rounded-xl text-sm shadow-sm">Listo</button>
         </div>
     </div>
 
@@ -9995,6 +10019,169 @@ function camionetaCompletar() {
     if (m) m.classList.add('hidden');
 }
 
+// -------------------- RECUERDA SUBIR (reponer la camioneta) --------------------
+// Lista de lo vendido hoy con cantidades para volver a subirlo a la camioneta.
+// Sergio palomea lo que ya subió; lo no palomeado queda pendiente para mañana
+// (y sigue saliendo los días siguientes hasta palomearlo, máximo 14 días).
+// Solo se guarda en este teléfono cuánto ya subió por producto y día, en la
+// clave digar_recuerda_subir. No toca ventas ni inventario. Nada viene
+// pre-palomeado: si después de palomear vende más de ese producto, la
+// diferencia vuelve a salir como pendiente.
+const RECUERDA_KEY = 'digar_recuerda_subir';
+function _rsEsc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+function _rsFechaMasDias(fechaStr, dias) {
+    const d = new Date(fechaStr + 'T12:00:00');
+    d.setDate(d.getDate() + dias);
+    return fechaLocal(d);
+}
+function _rsEstado() {
+    let e = null;
+    try { e = JSON.parse(localStorage.getItem(RECUERDA_KEY) || 'null'); } catch (err) {}
+    if (!e || typeof e !== 'object' || !e.desde) {
+        // Primera vez que se usa: se empieza a contar desde hoy, para no
+        // arrastrar pendientes de días anteriores a esta función.
+        e = { desde: hoy(), subido: {} };
+        _rsGuardar(e);
+    }
+    if (!e.subido || typeof e.subido !== 'object') e.subido = {};
+    return e;
+}
+function _rsGuardar(e) {
+    try {
+        const limite = _rsFechaMasDias(hoy(), -13);
+        Object.keys(e.subido || {}).forEach(function (f) { if (f < limite) delete e.subido[f]; });
+        localStorage.setItem(RECUERDA_KEY, JSON.stringify(e));
+    } catch (err) {}
+}
+// Suma lo vendido por día y producto desde `desde` hasta hoy.
+// Devuelve [{fecha, esHoy, items:[{clave,nombre,vendido,subido,falta,hecho}]}]
+// con hoy primero y luego los días anteriores, del más reciente al más viejo.
+function _rsDatos() {
+    const estado = _rsEstado();
+    const hoyStr = hoy();
+    const limite = _rsFechaMasDias(hoyStr, -13);
+    const desde = estado.desde > limite ? estado.desde : limite;
+    const porDia = {};
+    (typeof transacciones !== 'undefined' && Array.isArray(transacciones) ? transacciones : []).forEach(function (t) {
+        if (!t || t.tipo !== 'Venta') return;
+        const f = t.fechaStr || '';
+        if (f < desde || f > hoyStr || !Array.isArray(t.items)) return;
+        if (!porDia[f]) porDia[f] = {};
+        t.items.forEach(function (it) {
+            if (!it) return;
+            const cant = Number(it.cant) || 0;
+            if (cant <= 0) return;
+            const nombre = String(it.nombre || 'Producto');
+            const clave = (it.id != null && it.id !== '') ? String(it.id) : 'n:' + nombre.trim().toLowerCase();
+            if (!porDia[f][clave]) porDia[f][clave] = { clave: clave, nombre: nombre, vendido: 0 };
+            porDia[f][clave].vendido += cant;
+        });
+    });
+    const dias = [];
+    for (let f = hoyStr; f >= desde; f = _rsFechaMasDias(f, -1)) {
+        const subidoDia = estado.subido[f] || {};
+        const items = Object.keys(porDia[f] || {}).map(function (clave) {
+            const it = porDia[f][clave];
+            const subido = Math.min(Number(subidoDia[clave]) || 0, it.vendido);
+            const falta = Math.max(0, it.vendido - subido);
+            return { clave: clave, nombre: it.nombre, vendido: it.vendido, subido: subido, falta: falta, hecho: falta === 0 };
+        }).sort(function (a, b) { return (b.falta - a.falta) || (b.vendido - a.vendido) || a.nombre.localeCompare(b.nombre); });
+        dias.push({ fecha: f, esHoy: f === hoyStr, items: items });
+        if (f === desde) break;
+    }
+    return dias;
+}
+function _rsPendientes(dias) {
+    let productos = 0, piezas = 0;
+    dias.forEach(function (d) { d.items.forEach(function (it) { if (it.falta > 0) { productos++; piezas += it.falta; } }); });
+    return { productos: productos, piezas: piezas };
+}
+function recuerdaSubirBadge() {
+    try {
+        const dias = _rsDatos();
+        const pend = _rsPendientes(dias);
+        const vendidosHoy = dias.length ? dias[0].items.length : 0;
+        const badge = $('ini-bad-subir'), sub = $('ini-sub-subir');
+        if (badge) {
+            badge.style.display = pend.productos > 0 ? '' : 'none';
+            badge.textContent = pend.productos + ' por subir';
+        }
+        if (sub) {
+            sub.textContent = pend.productos > 0
+                ? 'Te faltan ' + pend.productos + (pend.productos === 1 ? ' producto' : ' productos') + ' por subir'
+                : (vendidosHoy > 0 ? '✅ Ya subiste todo lo de hoy' : 'Lo que vendiste hoy, para reponer la camioneta');
+        }
+    } catch (e) {}
+}
+function _rsFila(fecha, esHoy, it) {
+    const detalle = esHoy
+        ? 'Vendiste ' + it.vendido + ' hoy'
+        : 'Vendiste ' + it.vendido + ' ese día';
+    const extra = (!it.hecho && it.subido > 0) ? ' · ya subiste ' + it.subido + ', faltan ' + it.falta : '';
+    return '<label class="flex items-center gap-3 p-4 rounded-2xl border border-gray-200 active:bg-gray-100" style="background:' + (it.hecho ? '#f0fdf4' : '#f9fafb') + ';' + (it.hecho ? 'opacity:.65;border-color:#bbf7d0;' : '') + '">'
+        + '<input type="checkbox" ' + (it.hecho ? 'checked ' : '') + 'data-fecha="' + _rsEsc(fecha) + '" data-clave="' + _rsEsc(it.clave) + '" onchange="recuerdaSubirToggle(this)" style="width:30px;height:30px;flex:none;accent-color:#16a34a">'
+        + '<span style="flex:1;min-width:0"><span class="font-bold text-base block" style="' + (it.hecho ? 'text-decoration:line-through;' : '') + '">' + _rsEsc(it.nombre) + '</span>'
+        + '<span class="text-xs text-gray-500">' + detalle + extra + '</span></span>'
+        + '<span class="font-black text-lg" style="flex:none">×' + (it.hecho ? it.vendido : it.falta) + '</span></label>';
+}
+function _rsRender() {
+    const lista = $('rs-lista'), resumen = $('rs-resumen');
+    if (!lista) return;
+    const dias = _rsDatos();
+    const pend = _rsPendientes(dias);
+    const hoyDia = dias[0] || { items: [] };
+    if (resumen) {
+        resumen.textContent = pend.productos > 0
+            ? 'Te faltan ' + pend.productos + (pend.productos === 1 ? ' producto' : ' productos') + ' por subir (' + pend.piezas + (pend.piezas === 1 ? ' pieza' : ' piezas') + ')'
+            : (hoyDia.items.length ? '✅ Ya quedó: subiste todo.' : 'Hoy todavía no vendes nada.');
+    }
+    let html = '';
+    // Pendientes de días anteriores (solo lo que falta)
+    dias.slice(1).forEach(function (d) {
+        const faltan = d.items.filter(function (it) { return it.falta > 0; });
+        if (!faltan.length) return;
+        const fechaTxt = new Date(d.fecha + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
+        html += '<p class="text-xs font-black uppercase text-amber-600 pt-1" style="letter-spacing:.05em">⏳ Pendiente del ' + _rsEsc(fechaTxt) + '</p>';
+        html += faltan.map(function (it) { return _rsFila(d.fecha, false, it); }).join('');
+    });
+    html += '<p class="text-xs font-black uppercase text-gray-500 pt-1" style="letter-spacing:.05em">📦 Vendido hoy</p>';
+    if (hoyDia.items.length) {
+        html += hoyDia.items.map(function (it) { return _rsFila(hoyDia.fecha, true, it); }).join('');
+        if (pend.productos === 0) html += '<p class="text-center font-bold py-2" style="color:#15803d">✅ Ya quedó, camioneta repuesta.</p>';
+    } else {
+        html += '<p class="text-sm text-gray-500 text-center py-4">Cuando vendas algo hoy, aquí te sale para que lo vuelvas a subir.</p>';
+    }
+    const scroll = lista.scrollTop;
+    lista.innerHTML = html;
+    lista.scrollTop = scroll;
+}
+function abrirRecuerdaSubir() {
+    _rsRender();
+    const m = $('modal-recuerda-subir');
+    if (m) m.classList.remove('hidden');
+}
+function recuerdaSubirToggle(input) {
+    if (!input) return;
+    const fecha = input.getAttribute('data-fecha'), clave = input.getAttribute('data-clave');
+    const estado = _rsEstado();
+    // Se vuelve a leer lo vendido para guardar la cantidad exacta de hoy:
+    // si luego vende más, solo la diferencia vuelve a quedar pendiente.
+    let vendido = 0;
+    _rsDatos().forEach(function (d) {
+        if (d.fecha !== fecha) return;
+        d.items.forEach(function (it) { if (it.clave === clave) vendido = it.vendido; });
+    });
+    if (!estado.subido[fecha]) estado.subido[fecha] = {};
+    if (input.checked && vendido > 0) estado.subido[fecha][clave] = vendido;
+    else delete estado.subido[fecha][clave];
+    if (!Object.keys(estado.subido[fecha]).length) delete estado.subido[fecha];
+    _rsGuardar(estado);
+    _rsRender();
+    recuerdaSubirBadge();
+}
+
 // -------------------- HUELLA (WebAuthn) --------------------
 // Usa el lector de huella / Face ID del propio celular. Es un candado local:
 // el navegador pide la huella y, si la valida, se entra sin escribir la contraseña.
@@ -10328,7 +10515,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-21-a';
+const APP_BUILD = '2026-12-21-b';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){
@@ -10847,6 +11034,7 @@ function renderInicio() {
         set('ini-sub-aju', (ur && typeof driveFmt === 'function') ? 'Respaldo: ' + driveFmt(ur) : 'Respaldo y más');
         let cred = 0; try { cred = obtenerCreditosPorCliente().length; } catch (e) {}
         try { actualizarBadgeCreditos(); } catch(e){}
+        try { if (typeof recuerdaSubirBadge === 'function') recuerdaSubirBadge(); } catch(e){}
         const bc = document.getElementById('ini-bad-cli');
         if (bc) { bc.style.display = cred > 0 ? '' : 'none'; bc.textContent = cred + ' con crédito'; }
         const bajos = productos.filter(p => Number(p.stock) <= 5).length;

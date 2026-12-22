@@ -145,12 +145,12 @@ body.en-inicio{padding-bottom:0 !important}
 body.modo-botones nav.fixed.bottom-0{display:none !important}
 body.modo-botones #vista-venta .bottom-16{bottom:calc(12px + env(safe-area-inset-bottom,0px)) !important}
 body.modo-botones #txt-modo{font-size:14px;font-weight:800}
-.home-grid{height:calc(100dvh - var(--hdr-h,96px) - 116px - env(safe-area-inset-bottom,0px));min-height:560px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1.1fr 1fr 1fr .9fr;gap:12px}
-.tile-d{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:20px 12px 16px;border:0;border-radius:28px;color:#fff;box-shadow:0 6px 16px rgba(0,0,0,.18);transition:transform .08s ease;touch-action:manipulation;-webkit-tap-highlight-color:transparent;min-width:0}
+.home-grid{height:calc(100dvh - var(--hdr-h,96px) - 128px - env(safe-area-inset-bottom,0px));min-height:440px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1.05fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.95fr);gap:10px}
+.tile-d{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:12px 10px 10px;min-height:0;overflow:hidden;border:0;border-radius:28px;color:#fff;box-shadow:0 6px 16px rgba(0,0,0,.18);transition:transform .08s ease;touch-action:manipulation;-webkit-tap-highlight-color:transparent;min-width:0}
 .tile-d:active{opacity:.92}
-.tile-d svg{width:56%;max-width:140px;flex:1;min-height:0;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-.tile-d .tn{font-size:22px;font-weight:900;letter-spacing:-.01em;margin-top:8px;text-align:center}
-.tile-d .td{font-size:13px;font-weight:700;opacity:.92;margin-top:2px;text-align:center}
+.tile-d svg{width:42%;max-width:104px;flex:1 1 auto;min-height:0;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.tile-d .tn{font-size:20px;line-height:1.1;font-weight:900;letter-spacing:-.01em;margin-top:4px;text-align:center}
+.tile-d .td{font-size:12px;line-height:1.2;font-weight:700;opacity:.92;margin-top:2px;text-align:center}
 .t-ventas{grid-column:1/-1;background:linear-gradient(160deg,#3ddc97,#1fa971)}
 .t-clientes{background:linear-gradient(160deg,#7c4dff,#5b2fd6)}
 .t-inventario{background:linear-gradient(160deg,#f0523d,#c8321f)}
@@ -441,9 +441,9 @@ body{animation:none!important}
                     <div><div class="tn">Créditos</div><div class="td" id="ini-sub-cred"> </div></div>
                 </button>
             </div>
-            <button type="button" onclick="abrirRecuerdaSubir()" style="width:100%;margin-top:12px;border:0;border-radius:24px;padding:16px 18px;background:linear-gradient(160deg,#14b8a6,#0f766e);color:#fff;box-shadow:0 6px 16px rgba(0,0,0,.18);display:flex;align-items:center;gap:14px;text-align:left;touch-action:manipulation;-webkit-tap-highlight-color:transparent">
-                <span style="font-size:34px;line-height:1">📦</span>
-                <span style="flex:1;min-width:0"><span style="display:block;font-size:20px;font-weight:900">Recuerda subir</span><span id="ini-sub-subir" style="display:block;font-size:13px;font-weight:700;opacity:.92">Lo que vendiste hoy, para reponer la camioneta</span></span>
+            <button type="button" onclick="abrirRecuerdaSubir()" style="width:100%;margin-top:10px;border:0;border-radius:22px;padding:12px 16px;position:relative;z-index:1;background:linear-gradient(160deg,#14b8a6,#0f766e);color:#fff;box-shadow:0 6px 16px rgba(0,0,0,.18);display:flex;align-items:center;gap:14px;text-align:left;touch-action:manipulation;-webkit-tap-highlight-color:transparent">
+                <span style="font-size:30px;line-height:1">📦</span>
+                <span style="flex:1;min-width:0"><span style="display:block;font-size:19px;line-height:1.15;font-weight:900">Recuerda subir</span><span id="ini-sub-subir" style="display:block;font-size:12px;line-height:1.25;font-weight:700;opacity:.92">Lo que vendiste hoy, para reponer la camioneta</span></span>
                 <span class="tb-s" id="ini-bad-subir" style="display:none"></span>
             </button>
         </div>
@@ -10515,7 +10515,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-21-b';
+const APP_BUILD = '2026-12-21-c';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

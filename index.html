@@ -341,6 +341,16 @@ button,input,select,textarea{font-family:inherit}
 .inv-diff-ok{color:#059669;font-weight:800}
 .inv-diff-bad{color:#dc2626;font-weight:800}
 .inv-card-contado{border-color:#a7f3d0 !important;background:#f0fdf4 !important}
+.ped-chip{padding:8px 11px;border-radius:999px;font-size:12px;font-weight:800;border:1px solid #e5e7eb;background:#fff;color:#374151;touch-action:manipulation;white-space:nowrap}
+.ped-chip.activo{background:#059669;color:#fff;border-color:#059669}
+.ped-grid{display:grid;grid-template-columns:minmax(0,2.2fr) .82fr .78fr .72fr .55fr 46px;gap:5px;align-items:center}
+.ped-head{font-size:10.5px;font-weight:800;color:#6b7280;padding:8px 8px;border-bottom:2px solid #e5e7eb;background:#f9fafb;position:sticky;top:0;z-index:2}
+.ped-row{font-size:12.5px;padding:7px 8px;border-bottom:1px solid #f3f4f6;background:#fff}
+.ped-row.palomeado{background:#ecfdf5}
+.ped-check{width:44px;height:44px;border-radius:12px;border:2px solid #d1d5db;background:#fff;font-size:26px;line-height:1;color:#059669;font-weight:900;touch-action:manipulation;padding:0}
+.ped-check.on{border-color:#059669;background:#059669;color:#fff}
+.ped-rot{font-size:10.5px;font-weight:900;text-align:center;border-radius:999px;padding:3px 2px}
+.ped-rot-ALTA{background:#dcfce7;color:#15803d}.ped-rot-MEDIA{background:#fef3c7;color:#b45309}.ped-rot-BAJA{background:#f3f4f6;color:#6b7280}
 </style>
 
 <style id="sin-animacion-vistas">
@@ -616,7 +626,7 @@ body{animation:none!important}
                 <button type="button" onclick="invIniciarOContinuar()" class="bg-gray-900 text-white font-bold py-3 rounded-xl text-sm shadow-sm" style="min-height:48px">📋 Hacer inventario</button>
                 <button type="button" onclick="exportarInventarioCSV()" class="bg-white border border-gray-200 text-gray-800 font-bold py-3 rounded-xl text-sm shadow-sm" style="min-height:48px">📊 Exportar a Sheets</button>
             </div>
-            <button type="button" onclick="generarArchivoPedido()" class="w-full bg-emerald-600 text-white font-bold py-3 rounded-xl text-sm shadow-sm mt-2" style="min-height:48px">📋 Inventario para pedir</button>
+            <button type="button" onclick="abrirPedido()" class="w-full bg-emerald-600 text-white font-bold py-3 rounded-xl text-sm shadow-sm mt-2" style="min-height:48px">📋 Inventario para pedir</button>
 
             <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2">
                 <div class="text-center">
@@ -677,6 +687,57 @@ body{animation:none!important}
                     <button type="button" onclick="invResumen()" class="flex-1 bg-gray-900 text-white font-bold py-3.5 rounded-2xl text-sm shadow-md" style="min-height:52px">Resumen →</button>
                 </div>
             </div>
+        </div>
+
+        <!-- VISTA PEDIDO -->
+        <div id="vista-pedido" class="hidden space-y-3">
+            <div class="flex justify-between items-center">
+                <h2 class="text-lg font-bold">📦 Pedido</h2>
+                <div class="flex gap-2">
+                    <button type="button" onclick="generarArchivoPedido()" class="text-xs font-bold text-emerald-700 bg-white border border-gray-200 rounded-xl px-3 py-2">📊 Excel</button>
+                    <button type="button" onclick="cambiarVista('productos')" class="text-xs font-bold text-blue-700 bg-white border border-gray-200 rounded-xl px-3 py-2">← Inventario</button>
+                </div>
+            </div>
+            <div class="bg-white p-3 rounded-2xl border border-gray-200 shadow-sm">
+                <div class="flex justify-between items-center gap-2">
+                    <div>
+                        <div class="text-base font-black text-gray-800" id="ped-contador">0 palomeados</div>
+                        <div class="text-[11px] text-gray-500 font-semibold" id="ped-guardado">Se guarda en este teléfono</div>
+                    </div>
+                    <button type="button" onclick="pedLimpiar()" class="text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">Limpiar palomeados</button>
+                </div>
+            </div>
+            <div style="position:sticky;top:var(--hdr-h,96px);z-index:15;background:#f9fafb;padding:8px 0 6px;margin-top:-4px">
+                <input autocomplete="off" type="search" id="buscador-pedido" placeholder="Buscar producto..." class="w-full pl-4 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600 shadow-sm" oninput="pedSetBusqueda(this.value)">
+                <div class="flex gap-2 mt-2 overflow-x-auto pb-1" style="scrollbar-width:none" id="ped-filtros-estado">
+                    <button type="button" class="ped-chip activo" data-v="todos" onclick="pedSetFiltro('estado','todos')">Todos</button>
+                    <button type="button" class="ped-chip" data-v="palomeados" onclick="pedSetFiltro('estado','palomeados')">☑ Palomeados</button>
+                    <button type="button" class="ped-chip" data-v="sin" onclick="pedSetFiltro('estado','sin')">☐ Sin palomear</button>
+                </div>
+                <div class="flex gap-2 mt-1 overflow-x-auto pb-1" style="scrollbar-width:none" id="ped-filtros-rot">
+                    <button type="button" class="ped-chip activo" data-v="todas" onclick="pedSetFiltro('rot','todas')">Rotación: todas</button>
+                    <button type="button" class="ped-chip" data-v="ALTA" onclick="pedSetFiltro('rot','ALTA')">ALTA</button>
+                    <button type="button" class="ped-chip" data-v="MEDIA" onclick="pedSetFiltro('rot','MEDIA')">MEDIA</button>
+                    <button type="button" class="ped-chip" data-v="BAJA" onclick="pedSetFiltro('rot','BAJA')">BAJA</button>
+                </div>
+                <div class="flex gap-2 mt-1 overflow-x-auto pb-1" style="scrollbar-width:none" id="ped-filtros-stock">
+                    <button type="button" class="ped-chip activo" data-v="todos" onclick="pedSetFiltro('stock','todos')">Stock: todos</button>
+                    <button type="button" class="ped-chip" data-v="cero" onclick="pedSetFiltro('stock','cero')">Stock 0</button>
+                    <button type="button" class="ped-chip" data-v="bajo" onclick="pedSetFiltro('stock','bajo')">Stock bajo (&lt;7 días)</button>
+                </div>
+                <div class="text-[11px] text-gray-500 font-semibold mt-1">Stock bajo = alcanza menos de 7 días (stock &lt; promedio semanal); si no rota, stock ≤5. Puedes combinar filtros: ej. ALTA + MEDIA + Stock bajo.</div>
+                <div class="flex gap-2 mt-1 overflow-x-auto pb-1" style="scrollbar-width:none" id="ped-filtros-orden">
+                    <button type="button" class="ped-chip activo" data-v="rotacion" onclick="pedSetFiltro('orden','rotacion')">Orden: rotación</button>
+                    <button type="button" class="ped-chip" data-v="promedio" onclick="pedSetFiltro('orden','promedio')">Promedio semanal</button>
+                    <button type="button" class="ped-chip" data-v="stock" onclick="pedSetFiltro('orden','stock')">Stock</button>
+                    <button type="button" class="ped-chip" data-v="nombre" onclick="pedSetFiltro('orden','nombre')">Nombre</button>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl border border-gray-200 shadow-sm" style="overflow:hidden">
+                <div class="ped-grid ped-head"><span>Producto</span><span>Último costo</span><span>Rotación</span><span>Prom/sem</span><span>Stock</span><span>Pedir</span></div>
+                <div id="lista-pedido"></div>
+            </div>
+            <div class="h-20"></div>
         </div>
 
         <!-- VISTA TRANSACCIONES -->
@@ -4159,7 +4220,7 @@ function cambiarVista(v) {
     // LITE: al salir de Clientes el GPS se apaga de inmediato (antes solo lo paraba el observador o el temporizador).
     if (v !== 'clientes') { try { detenerGpsMapa(); _mapaVisible = false; } catch (e) {} }
     if (v === 'inicio' && typeof modoBotones === 'function' && !modoBotones()) v = 'clientes';
-    const vistas = ['inicio', 'clientes', 'venta', 'productos', 'conteo', 'transacciones', 'mas', 'estadisticas', 'promos', 'ganancia'];
+    const vistas = ['inicio', 'clientes', 'venta', 'productos', 'conteo', 'pedido', 'transacciones', 'mas', 'estadisticas', 'promos', 'ganancia'];
     // Al pasar a otra pantalla se borra lo escrito en los buscadores principales
     const _vPrev = vistas.find(x => { const e = $(`vista-${x}`); return e && !e.classList.contains('hidden'); });
     if (_vPrev && _vPrev !== v) {
@@ -4178,7 +4239,7 @@ function cambiarVista(v) {
     });
 
     // Estadísticas y Mi ganancia se abren desde Más; resaltar Más
-    const navKey = (v === 'estadisticas' || v === 'ganancia') ? 'mas' : (v === 'conteo' ? 'productos' : v);
+    const navKey = (v === 'estadisticas' || v === 'ganancia') ? 'mas' : ((v === 'conteo' || v === 'pedido') ? 'productos' : v);
     const vistaActiva = $(`vista-${v}`);
     const navActivo = $(`nav-${navKey}`);
     if (vistaActiva) vistaActiva.classList.remove('hidden');
@@ -4187,13 +4248,14 @@ function cambiarVista(v) {
         navActivo.classList.remove('text-gray-700', 'font-medium');
     }
 
-    const labels = { inicio: 'Inicio', clientes: 'Clientes', mas: 'Ajustes', venta: 'Ventas', productos: 'Inventario', conteo: 'Conteo físico', estadisticas: 'Estadísticas', promos: 'Promociones', ganancia: 'Mi ganancia' };
+    const labels = { inicio: 'Inicio', clientes: 'Clientes', mas: 'Ajustes', venta: 'Ventas', productos: 'Inventario', conteo: 'Conteo físico', pedido: 'Pedido', estadisticas: 'Estadísticas', promos: 'Promociones', ganancia: 'Mi ganancia' };
     $('txt-modo').innerText = labels[v] || (v.charAt(0).toUpperCase() + v.slice(1));
 
     if (v === 'clientes') renderListaClientesInicio();
     if (v === 'venta') renderVenta();
     if (v === 'productos') { renderInventario(); invPintarBannerSesion(); }
     if (v === 'conteo') invRenderConteo();
+    if (v === 'pedido') pedRender();
     if (v === 'transacciones') { limiteTrans = 80; inicializarFiltrosFechas(); renderTransacciones(); }
     if (v === 'mas') { actualizarContadorClientesUI(); actualizarBadgeCreditos(); }
     if (v === 'estadisticas') renderEstadisticas();
@@ -9417,6 +9479,142 @@ function generarArchivoPedido() {
     _compartirArchivo('inventario_para_pedir_' + fecha + '.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     if (window.toast) window.toast('Archivo listo. Elige Google Sheets para abrirlo.');
 }
+
+// -------------------- PEDIDO (vista en el POS) --------------------
+// Columnas: Producto, Último costo, Rotación, Promedio semanal, Stock, Pedir.
+// Nada pre-marcado. Los palomeados se guardan en localStorage de este
+// teléfono (sobreviven cerrar/reabrir) con fecha. No toca ventas/inventario.
+const PED_KEY = 'digar_pedido_palomeados_v1';
+let pedDatos = [];
+let pedFiltros = { q: '', estado: 'todos', rot: [], stock: [], orden: 'rotacion' };
+function pedLeerGuardados() {
+    try {
+        const raw = localStorage.getItem(PED_KEY);
+        if (!raw) return { fecha: '', ids: {} };
+        const d = JSON.parse(raw);
+        if (!d || typeof d !== 'object' || !d.ids || typeof d.ids !== 'object') return { fecha: '', ids: {} };
+        return { fecha: String(d.fecha || ''), ids: d.ids };
+    } catch (e) { return { fecha: '', ids: {} }; }
+}
+function pedGuardar(ids) {
+    try { localStorage.setItem(PED_KEY, JSON.stringify({ fecha: fechaLocal(), ids: ids })); } catch (e) {}
+}
+function abrirPedido() {
+    const v30 = pedidoVendidas30();
+    pedDatos = (productos || []).map(p => {
+        const u = v30[String(p.id)] || 0;
+        return {
+            id: String(p.id),
+            nombre: p.nombre || '',
+            costo: Number(p.costo) || 0,
+            rot: pedidoRotacion(u),
+            prom: u / 30 * 7,
+            stock: Number(p.stock) || 0
+        };
+    });
+    cambiarVista('pedido');
+}
+function pedSetBusqueda(v) { pedFiltros.q = String(v || '').trim().toLowerCase(); pedRender(); }
+function pedSetFiltro(campo, valor) {
+    // Rotación y Stock son combinables: ALTA+MEDIA, Stock 0+bajo, etc.
+    if (campo === 'rot' || campo === 'stock') {
+        const vacio = campo === 'rot' ? 'todas' : 'todos';
+        if (valor === vacio) pedFiltros[campo] = [];
+        else {
+            const i = pedFiltros[campo].indexOf(valor);
+            if (i >= 0) pedFiltros[campo].splice(i, 1); else pedFiltros[campo].push(valor);
+        }
+        const grupo = campo === 'rot' ? 'ped-filtros-rot' : 'ped-filtros-stock';
+        const cont = document.getElementById(grupo);
+        if (cont) cont.querySelectorAll('.ped-chip').forEach(c => {
+            c.classList.toggle('activo', c.dataset.v === vacio ? pedFiltros[campo].length === 0 : pedFiltros[campo].indexOf(c.dataset.v) >= 0);
+        });
+    } else {
+        pedFiltros[campo] = valor;
+        const grupo = { estado: 'ped-filtros-estado', orden: 'ped-filtros-orden' }[campo];
+        const cont = grupo && document.getElementById(grupo);
+        if (cont) cont.querySelectorAll('.ped-chip').forEach(c => c.classList.toggle('activo', c.dataset.v === valor));
+    }
+    pedRender();
+}
+function pedEsStockBajo(f) {
+    // Alcanza menos de 7 días según promedio semanal; si no rota, stock <= 5.
+    if (f.prom > 0) return f.stock < f.prom;
+    return f.stock <= 5;
+}
+function pedToggle(id, btn) {
+    const g = pedLeerGuardados();
+    if (g.ids[id]) delete g.ids[id]; else g.ids[id] = fechaLocal();
+    pedGuardar(g.ids);
+    // Actualiza solo el renglón tocado (rápido en Motorola) y el contador.
+    const on = !!g.ids[id];
+    if (btn) { btn.textContent = on ? '☑' : '☐'; btn.classList.toggle('on', on); btn.setAttribute('aria-checked', on ? 'true' : 'false'); const row = btn.closest('.ped-row'); if (row) row.classList.toggle('palomeado', on); }
+    pedPintarContador(g);
+    if (pedFiltros.estado !== 'todos') pedRender();
+}
+async function pedLimpiar() {
+    const g = pedLeerGuardados();
+    const n = Object.keys(g.ids).length;
+    if (!n) { if (window.toast) window.toast('No hay palomeados.'); return; }
+    if (!await confirmarPro('¿Limpiar los ' + n + ' palomeados del pedido?')) return;
+    pedGuardar({});
+    pedRender();
+}
+function pedPintarContador(g) {
+    g = g || pedLeerGuardados();
+    const n = Object.keys(g.ids).length;
+    const c = document.getElementById('ped-contador');
+    if (c) c.textContent = n + (n === 1 ? ' palomeado' : ' palomeados');
+    const f = document.getElementById('ped-guardado');
+    if (f) f.textContent = n ? ('Guardado en este teléfono' + (g.fecha ? ' · ' + g.fecha : '')) : 'Se guarda en este teléfono';
+}
+function pedRender() {
+    const cont = document.getElementById('lista-pedido');
+    if (!cont) return;
+    if (!pedDatos.length && (productos || []).length) {
+        const v30 = pedidoVendidas30();
+        pedDatos = (productos || []).map(p => { const u = v30[String(p.id)] || 0; return { id: String(p.id), nombre: p.nombre || '', costo: Number(p.costo) || 0, rot: pedidoRotacion(u), prom: u / 30 * 7, stock: Number(p.stock) || 0 }; });
+    }
+    const g = pedLeerGuardados();
+    pedPintarContador(g);
+    const q = pedFiltros.q;
+    let filas = pedDatos.filter(f => {
+        if (q && f.nombre.toLowerCase().indexOf(q) === -1) return false;
+        const on = !!g.ids[f.id];
+        if (pedFiltros.estado === 'palomeados' && !on) return false;
+        if (pedFiltros.estado === 'sin' && on) return false;
+        if (pedFiltros.rot.length && pedFiltros.rot.indexOf(f.rot) === -1) return false;
+        if (pedFiltros.stock.length) {
+            const okCero = pedFiltros.stock.indexOf('cero') >= 0 && f.stock === 0;
+            const okBajo = pedFiltros.stock.indexOf('bajo') >= 0 && pedEsStockBajo(f);
+            if (!okCero && !okBajo) return false;
+        }
+        return true;
+    });
+    const pesoRot = { ALTA: 0, MEDIA: 1, BAJA: 2 };
+    filas.sort((a, b) => {
+        if (pedFiltros.orden === 'nombre') return a.nombre.localeCompare(b.nombre, 'es');
+        if (pedFiltros.orden === 'stock') return (a.stock - b.stock) || (b.prom - a.prom);
+        if (pedFiltros.orden === 'promedio') return (b.prom - a.prom) || a.nombre.localeCompare(b.nombre, 'es');
+        return (pesoRot[a.rot] - pesoRot[b.rot]) || (b.prom - a.prom) || a.nombre.localeCompare(b.nombre, 'es');
+    });
+    if (!filas.length) {
+        cont.innerHTML = '<div style="padding:22px 14px;text-align:center;color:#6b7280;font-weight:700;font-size:13px">Ningún producto con esos filtros.</div>';
+        return;
+    }
+    cont.innerHTML = filas.map(f => {
+        const on = !!g.ids[f.id];
+        const stockColor = f.stock === 0 ? '#dc2626' : (pedEsStockBajo(f) ? '#b45309' : '#111827');
+        return '<div class="ped-grid ped-row' + (on ? ' palomeado' : '') + '">' +
+            '<span style="font-weight:800;color:#111827;min-width:0;overflow-wrap:anywhere">' + escHtml(f.nombre) + '</span>' +
+            '<span>' + money(f.costo) + '</span>' +
+            '<span class="ped-rot ped-rot-' + f.rot + '">' + f.rot + '</span>' +
+            '<span style="font-weight:700">' + f.prom.toFixed(1) + '</span>' +
+            '<span style="font-weight:900;color:' + stockColor + '">' + f.stock + '</span>' +
+            '<button type="button" role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="Pedir ' + escHtml(f.nombre) + '" class="ped-check' + (on ? ' on' : '') + '" onclick="pedToggle(\'' + String(f.id).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + '\', this)">' + (on ? '☑' : '☐') + '</button>' +
+            '</div>';
+    }).join('');
+}
 // -------------------- CONFIG TICKET --------------------
 function abrirConfigTicket() {
     $('config-ticket-nombre').value = configTicket.negocio || '';
@@ -10515,7 +10713,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-21-c';
+const APP_BUILD = '2026-12-26-a';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

@@ -694,7 +694,7 @@ body{animation:none!important}
             <div class="flex justify-between items-center">
                 <h2 class="text-lg font-bold">📦 Pedido</h2>
                 <div class="flex gap-2">
-                    <button type="button" onclick="generarArchivoPedido()" class="text-xs font-bold text-emerald-700 bg-white border border-gray-200 rounded-xl px-3 py-2">📊 Excel</button>
+                    <button type="button" onclick="generarArchivoPedido()" class="text-xs font-bold text-emerald-700 bg-white border border-gray-200 rounded-xl px-3 py-2">📊 Excel todo</button>
                     <button type="button" onclick="cambiarVista('productos')" class="text-xs font-bold text-blue-700 bg-white border border-gray-200 rounded-xl px-3 py-2">← Inventario</button>
                 </div>
             </div>
@@ -707,6 +707,7 @@ body{animation:none!important}
                     <button type="button" onclick="pedLimpiar()" class="text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">Limpiar palomeados</button>
                 </div>
             </div>
+            <button type="button" onclick="pedExportarSheets()" class="w-full bg-emerald-600 text-white font-black py-4 rounded-2xl text-base shadow-md active:scale-[0.99]" style="min-height:56px">📊 Mandar a Sheets (palomeados)</button>
             <div style="position:sticky;top:var(--hdr-h,96px);z-index:15;background:#f9fafb;padding:8px 0 6px;margin-top:-4px">
                 <input autocomplete="off" type="search" id="buscador-pedido" placeholder="Buscar producto..." class="w-full pl-4 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600 shadow-sm" oninput="pedSetBusqueda(this.value)">
                 <div class="flex gap-2 mt-2 overflow-x-auto pb-1" style="scrollbar-width:none" id="ped-filtros-estado">
@@ -9273,12 +9274,13 @@ function _xlsxCell(ref, kind, value, style) {
     const s = (style === undefined || style === null) ? '' : ' s="' + style + '"';
     if (kind === 's') return '<c r="' + ref + '"' + s + ' t="inlineStr"><is><t>' + _xlsxEsc(value) + '</t></is></c>';
     if (kind === 'n') return '<c r="' + ref + '"' + s + '><v>' + value + '</v></c>';
+    if (kind === 'b') return '<c r="' + ref + '"' + s + ' t="b"><v>' + (value ? 1 : 0) + '</v></c>';
     const t = (value.t === 'str') ? ' t="str"' : '';
     const v = (value.v === undefined || value.v === null) ? '' : '<v>' + _xlsxEsc(value.v) + '</v>';
     return '<c r="' + ref + '"' + s + t + '><f>' + _xlsxEsc(value.f) + '</f>' + v + '</c>';
 }
 function _xlsxStylesXml() {
-    const numFmts = [[165, '"$"#,##0.00'], [166, '0.0%'], [167, '#,##0']];
+    const numFmts = [[165, '"$"#,##0.00'], [166, '0.0%'], [167, '#,##0'], [168, '0.0']];
     const fonts = [
         {}, { b: 1 }, { b: 1, c: 'FFFFFFFF' }, { b: 1, c: 'FF15803D' },
         { b: 1, c: 'FFB45309' }, { b: 1, c: 'FFDC2626' }, { b: 1, c: 'FF1D4ED8' },
@@ -9299,7 +9301,7 @@ function _xlsxStylesXml() {
         [167, 1, 6, 'center'], [0, 8, 0, 'center'], [167, 9, 0, 'center'],
         [165, 11, 0, 'center'], [165, 9, 0, 'center'], [165, 12, 0, 'center'],
         [0, 9, 0, 'left'], [0, 7, 0, 'left'], [0, 0, 0, 'left'], [0, 0, 0, 'center'],
-        [167, 4, 0, 'right']
+        [167, 4, 0, 'right'], [168, 0, 0, 'right']
     ];
     const fontsXml = fonts.map(f => {
         let x = '<font><name val="Calibri"/>';
@@ -9478,6 +9480,109 @@ function generarArchivoPedido() {
     const fecha = hoy();
     _compartirArchivo('inventario_para_pedir_' + fecha + '.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     if (window.toast) window.toast('Archivo listo. Elige Google Sheets para abrirlo.');
+}
+
+// Exporta SOLO los palomeados guardados a un .xlsx para Google Sheets:
+// pestaña Pedido, mismas columnas de la vista + Cantidad a pedir en 0
+// (editable, nada prellenado) y Total = cantidad x último costo.
+function _xlsxHojaPalomeados(filas) {
+    const n = filas.length;
+    const fin = n + 5;
+    const head = ['Producto', 'Último costo', 'Rotación', 'Promedio semanal', 'Stock', '✓ Pedir', 'Cantidad a pedir', 'Total'];
+    let rows = '';
+    rows += '<row r="1">' + _xlsxCell('A1', 's', 'DIGAR — Pedido (palomeados)', 24) + '</row>';
+    rows += '<row r="2">' + ['PRODUCTOS', 'PIEZAS', 'TOTAL A PAGAR'].map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '2', 's', h, 19)).join('') + '</row>';
+    rows += '<row r="3">' +
+        _xlsxCell('A3', 'f', { f: 'COUNTIF(A6:A' + fin + ',"?*")', v: n, t: 'n' }, 20) +
+        _xlsxCell('B3', 'f', { f: 'SUM(G6:G' + fin + ')', v: 0, t: 'n' }, 20) +
+        _xlsxCell('C3', 'f', { f: 'SUM(H6:H' + fin + ')', v: 0, t: 'n' }, 21) +
+        '</row>';
+    rows += '<row r="4">' + _xlsxCell('A4', 's', 'Cantidad a pedir empieza en 0: escribe cuántas quieres de cada producto. Total = cantidad × último costo.', 25) + '</row>';
+    rows += '<row r="5">' + head.map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '5', 's', h, i === 0 ? 2 : 1)).join('') + '</row>';
+    filas.forEach((f, idx) => {
+        const r = idx + 6;
+        const rotSt = f.rot === 'ALTA' ? 15 : (f.rot === 'MEDIA' ? 16 : 17);
+        const stockSt = f.stock === 0 ? 13 : (f.stock <= 5 ? 28 : 11);
+        let cells = '';
+        cells += _xlsxCell('A' + r, 's', f.nombre, 14);
+        cells += _xlsxCell('B' + r, 'n', +(f.costo || 0).toFixed(2), 3);
+        cells += _xlsxCell('C' + r, 's', f.rot, rotSt);
+        cells += _xlsxCell('D' + r, 'n', +(f.prom || 0).toFixed(1), 29);
+        cells += _xlsxCell('E' + r, 'n', f.stock, stockSt);
+        cells += _xlsxCell('F' + r, 'b', true, 27);
+        cells += _xlsxCell('G' + r, 'n', 0, 18);
+        cells += _xlsxCell('H' + r, 'f', { f: 'IF(A' + r + '="","",G' + r + '*B' + r + ')', v: 0, t: 'n' }, 5);
+        rows += '<row r="' + r + '">' + cells + '</row>';
+    });
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+        '<cols>' +
+        '<col min="1" max="1" width="34" customWidth="1"/>' +
+        '<col min="2" max="2" width="13" customWidth="1"/>' +
+        '<col min="3" max="3" width="10" customWidth="1"/>' +
+        '<col min="4" max="4" width="16" customWidth="1"/>' +
+        '<col min="5" max="6" width="9" customWidth="1"/>' +
+        '<col min="7" max="7" width="15" customWidth="1"/>' +
+        '<col min="8" max="8" width="14" customWidth="1"/>' +
+        '</cols>' +
+        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="5" topLeftCell="A6" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+        '<sheetData>' + rows + '</sheetData>' +
+        '<dataValidations count="1"><dataValidation type="list" allowBlank="1" showDropDown="0" sqref="F6:F' + fin + '"><formula1>"TRUE,FALSE"</formula1></dataValidation></dataValidations>' +
+        '<mergeCells count="2"><mergeCell ref="A1:H1"/><mergeCell ref="A4:H4"/></mergeCells>' +
+        '</worksheet>';
+}
+function _xlsxLibroPalomeados(filas) {
+    const ctype = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        '</Types>';
+    const rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+        '</Relationships>';
+    const wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        '<sheets><sheet name="Pedido" sheetId="1" r:id="rId1"/></sheets>' +
+        '</workbook>';
+    const wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        '</Relationships>';
+    return _xlsxZip([
+        { name: '[Content_Types].xml', data: ctype },
+        { name: '_rels/.rels', data: rels },
+        { name: 'xl/workbook.xml', data: wb },
+        { name: 'xl/_rels/workbook.xml.rels', data: wbRels },
+        { name: 'xl/worksheets/sheet1.xml', data: _xlsxHojaPalomeados(filas) },
+        { name: 'xl/styles.xml', data: _xlsxStylesXml() }
+    ]);
+}
+function pedExportarSheets() {
+    const g = pedLeerGuardados();
+    const ids = Object.keys(g.ids || {});
+    if (!ids.length) {
+        if (window.toast) window.toast('Primero palomea los productos que van a pedir.');
+        else alert('Primero palomea los productos que van a pedir.');
+        return;
+    }
+    if (!pedDatos.length && (productos || []).length) {
+        const v30 = pedidoVendidas30();
+        pedDatos = (productos || []).map(p => { const u = v30[String(p.id)] || 0; return { id: String(p.id), nombre: p.nombre || '', costo: Number(p.costo) || 0, rot: pedidoRotacion(u), prom: u / 30 * 7, stock: Number(p.stock) || 0 }; });
+    }
+    const filas = pedDatos.filter(f => g.ids[f.id])
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    if (!filas.length) {
+        if (window.toast) window.toast('Los palomeados ya no están en inventario.');
+        return;
+    }
+    const xlsx = _xlsxLibroPalomeados(filas);
+    _compartirArchivo('inventario_para_pedir_' + hoy() + '.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    if (window.toast) window.toast(filas.length + ' palomeados listos. Elige Google Sheets para abrirlo.');
 }
 
 // -------------------- PEDIDO (vista en el POS) --------------------
@@ -10713,7 +10818,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-26-a';
+const APP_BUILD = '2026-12-26-b';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

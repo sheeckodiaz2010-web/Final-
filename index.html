@@ -626,7 +626,8 @@ body{animation:none!important}
                 <button type="button" onclick="invIniciarOContinuar()" class="bg-gray-900 text-white font-bold py-3 rounded-xl text-sm shadow-sm" style="min-height:48px">📋 Hacer inventario</button>
                 <button type="button" onclick="exportarInventarioCSV()" class="bg-white border border-gray-200 text-gray-800 font-bold py-3 rounded-xl text-sm shadow-sm" style="min-height:48px">📊 Exportar a Sheets</button>
             </div>
-            <button type="button" onclick="abrirPedido()" class="w-full bg-emerald-600 text-white font-bold py-3 rounded-xl text-sm shadow-sm mt-2" style="min-height:48px">📋 Inventario para pedir</button>
+            <button type="button" onclick="generarArchivoPedido()" class="w-full bg-emerald-600 text-white font-bold py-3 rounded-xl text-sm shadow-sm mt-2" style="min-height:48px">📋 Inventario para pedir (Sheets, stock actual)</button>
+            <button type="button" onclick="abrirPedido()" class="w-full bg-white border border-emerald-200 text-emerald-700 font-bold py-3 rounded-xl text-sm shadow-sm mt-2" style="min-height:48px">📦 Pedido: filtros y palomeados</button>
 
             <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2">
                 <div class="text-center">
@@ -694,7 +695,7 @@ body{animation:none!important}
             <div class="flex justify-between items-center">
                 <h2 class="text-lg font-bold">📦 Pedido</h2>
                 <div class="flex gap-2">
-                    <button type="button" onclick="generarArchivoPedido()" class="text-xs font-bold text-emerald-700 bg-white border border-gray-200 rounded-xl px-3 py-2">📊 Excel todo</button>
+                    <button type="button" onclick="generarArchivoPedido()" class="text-xs font-bold text-emerald-700 bg-white border border-gray-200 rounded-xl px-3 py-2">📊 Sheets</button>
                     <button type="button" onclick="cambiarVista('productos')" class="text-xs font-bold text-blue-700 bg-white border border-gray-200 rounded-xl px-3 py-2">← Inventario</button>
                 </div>
             </div>
@@ -707,7 +708,7 @@ body{animation:none!important}
                     <button type="button" onclick="pedLimpiar()" class="text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">Limpiar palomeados</button>
                 </div>
             </div>
-            <button type="button" onclick="pedExportarSheets()" class="w-full bg-emerald-600 text-white font-black py-4 rounded-2xl text-base shadow-md active:scale-[0.99]" style="min-height:56px">📊 Mandar a Sheets (palomeados)</button>
+            <button type="button" onclick="pedExportarSheets()" class="w-full bg-emerald-600 text-white font-black py-4 rounded-2xl text-base shadow-md active:scale-[0.99]" style="min-height:56px">📊 Mandar a Sheets (stock actual)</button>
             <div style="position:sticky;top:var(--hdr-h,96px);z-index:15;background:#f9fafb;padding:8px 0 6px;margin-top:-4px">
                 <input autocomplete="off" type="search" id="buscador-pedido" placeholder="Buscar producto..." class="w-full pl-4 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600 shadow-sm" oninput="pedSetBusqueda(this.value)">
                 <div class="flex gap-2 mt-2 overflow-x-auto pb-1" style="scrollbar-width:none" id="ped-filtros-estado">
@@ -9337,95 +9338,91 @@ function _xlsxStylesXml() {
         '</styleSheet>';
 }
 function _xlsxHojaInventario(filas) {
+    // Solo las columnas que pidió Sergio, con stock ACTUAL del POS.
+    // filas: {nombre,costo,rot,prom,stock,pedir}
     const n = filas.length;
-    const head = ['Producto', 'Último costo', 'Precio venta', 'Margen %', 'Vendidas 30 días', 'Rotación', 'Cant. a pedir', 'Stock', '✓ Pedir', 'Inversión'];
+    const head = ['Producto', 'Último costo', 'Rotación', 'Promedio semanal', 'Stock', '✓ Pedir'];
     let rows = '<row r="1">' + head.map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '1', 's', h, i === 0 ? 2 : 1)).join('') + '</row>';
     filas.forEach((f, idx) => {
         const r = idx + 2;
-        const nombre = f[0], costo = f[1], precio = f[2], margen = f[3], stock = f[4], vend = f[5], rot = f[6], sug = f[7], inv = f[8];
+        const rotSt = f.rot === 'ALTA' ? 15 : (f.rot === 'MEDIA' ? 16 : 17);
+        const stockSt = f.stock === 0 ? 13 : (f.stock <= 5 ? 28 : 11);
         let cells = '';
-        cells += _xlsxCell('A' + r, 's', nombre, 14);
-        cells += _xlsxCell('B' + r, 'n', costo, 3);
-        cells += _xlsxCell('C' + r, 'n', precio, 4);
-        if (margen === null) {
-            cells += '<c r="D' + r + '"/>';
-        } else {
-            const st = margen >= 20 ? 8 : (margen >= 10 ? 9 : 10);
-            cells += _xlsxCell('D' + r, 'f', { f: 'IF(OR(B' + r + '=0,C' + r + '=0),"",(C' + r + '-B' + r + ')/C' + r + ')', v: (margen / 100).toFixed(4), t: 'n' }, st);
-        }
-        cells += _xlsxCell('E' + r, 'n', vend, 11);
-        const rotSt = rot === 'ALTA' ? 15 : (rot === 'MEDIA' ? 16 : 17);
-        cells += _xlsxCell('F' + r, 'f', { f: 'IF(E' + r + '>=60,"ALTA",IF(E' + r + '>=15,"MEDIA","BAJA"))', v: rot, t: 'str' }, rotSt);
-        cells += _xlsxCell('G' + r, 'f', { f: 'MAX(0,CEILING((E' + r + '/30)*15*1.25)-H' + r + ')', v: sug, t: 'n' }, 12);
-        const stockSt = stock === 0 ? 13 : (stock <= 5 ? 28 : 11);
-        cells += _xlsxCell('H' + r, 'n', stock, stockSt);
-        cells += '<c r="I' + r + '"/>';
-        cells += _xlsxCell('J' + r, 'f', { f: 'G' + r + '*B' + r, v: inv, t: 'n' }, 3);
+        cells += _xlsxCell('A' + r, 's', f.nombre, 14);
+        cells += _xlsxCell('B' + r, 'n', +(f.costo || 0).toFixed(2), 3);
+        cells += _xlsxCell('C' + r, 's', f.rot, rotSt);
+        cells += _xlsxCell('D' + r, 'n', +(f.prom || 0).toFixed(1), 29);
+        cells += _xlsxCell('E' + r, 'n', f.stock, stockSt);
+        cells += _xlsxCell('F' + r, 'b', !!f.pedir, 27);
         rows += '<row r="' + r + '">' + cells + '</row>';
     });
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
         '<cols>' +
         '<col min="1" max="1" width="34" customWidth="1"/>' +
-        '<col min="2" max="3" width="13" customWidth="1"/>' +
-        '<col min="4" max="4" width="10" customWidth="1"/>' +
-        '<col min="5" max="5" width="14" customWidth="1"/>' +
-        '<col min="6" max="6" width="10" customWidth="1"/>' +
-        '<col min="7" max="7" width="13" customWidth="1"/>' +
-        '<col min="8" max="9" width="9" customWidth="1"/>' +
-        '<col min="10" max="10" width="13" customWidth="1"/>' +
+        '<col min="2" max="2" width="13" customWidth="1"/>' +
+        '<col min="3" max="3" width="10" customWidth="1"/>' +
+        '<col min="4" max="4" width="16" customWidth="1"/>' +
+        '<col min="5" max="6" width="9" customWidth="1"/>' +
         '</cols>' +
         '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
         '<sheetData>' + rows + '</sheetData>' +
-        '<dataValidations count="1"><dataValidation type="list" allowBlank="1" showDropDown="0" sqref="I2:I' + (n + 1) + '"><formula1>"TRUE,FALSE"</formula1></dataValidation></dataValidations>' +
+        '<autoFilter ref="A1:F' + (n + 1) + '"/>' +
+        '<dataValidations count="1"><dataValidation type="list" allowBlank="1" showDropDown="0" sqref="F2:F' + (n + 1) + '"><formula1>"TRUE,FALSE"</formula1></dataValidation></dataValidations>' +
         '</worksheet>';
 }
 function _xlsxHojaPedido(n) {
+    // Palomeados de Inventario se jalan con FILTER. Selector de semanas
+    // en B2 (1/2/3/4, inicia en 2): cantidad = prom*semanas-stock.
     const last = n + 1;
-    const fin = n + 5;
-    const head = ['Producto', 'Último costo', 'Precio venta', 'Margen %', 'Stock', 'Rotación', 'Piezas', 'Total a pagar', 'Total venta'];
+    const fin = n + 6;
+    const head = ['Producto', 'Último costo', 'Rotación', 'Promedio semanal', 'Stock', '✓ Pedir', 'Cantidad a pedir', 'Total'];
     let rows = '';
-    rows += '<row r="1">' + _xlsxCell('A1', 's', 'DIGAR — Inventario para pedir', 24) + '</row>';
-    rows += '<row r="2">' + ['PRODUCTOS', 'PIEZAS', 'TOTAL A PAGAR', 'TOTAL VENTA', 'GANANCIA ESP.'].map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '2', 's', h, 19)).join('') + '</row>';
-    rows += '<row r="3">' +
-        _xlsxCell('A3', 'f', { f: 'COUNTIF(A6:A' + fin + ',"?*")', v: 0, t: 'n' }, 20) +
-        _xlsxCell('B3', 'f', { f: 'SUM(G6:G' + fin + ')', v: 0, t: 'n' }, 20) +
-        _xlsxCell('C3', 'f', { f: 'SUM(H6:H' + fin + ')', v: 0, t: 'n' }, 21) +
-        _xlsxCell('D3', 'f', { f: 'SUM(I6:I' + fin + ')', v: 0, t: 'n' }, 22) +
-        _xlsxCell('E3', 'f', { f: 'D3-C3', v: 0, t: 'n' }, 23) +
+    rows += '<row r="1">' + _xlsxCell('A1', 's', 'DIGAR — Pedido', 24) + '</row>';
+    rows += '<row r="2">' +
+        _xlsxCell('A2', 's', 'Semanas a cubrir:', 14) +
+        _xlsxCell('B2', 'n', 2, 18) +
+        _xlsxCell('C2', 's', 'Elige 1, 2, 3 o 4 semanas y todo se recalcula.', 25) +
         '</row>';
-    rows += '<row r="4">' + _xlsxCell('A4', 's', 'Las piezas empiezan en 0: escribe cuántas quieres de cada producto. Total a pagar = piezas × último costo.', 25) + '</row>';
-    rows += '<row r="5">' + head.map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '5', 's', h, i === 0 ? 2 : 1)).join('') + '</row>';
-    const colsInv = [['A', 'A'], ['B', 'B'], ['C', 'C'], ['D', 'D'], ['E', 'H'], ['F', 'F']];
-    for (let r = 6; r <= fin; r++) {
+    rows += '<row r="3">' + ['PRODUCTOS', 'PIEZAS', 'TOTAL A PAGAR'].map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '3', 's', h, 19)).join('') + '</row>';
+    rows += '<row r="4">' +
+        _xlsxCell('A4', 'f', { f: 'COUNTIF(A7:A' + fin + ',"?*")', v: 0, t: 'n' }, 20) +
+        _xlsxCell('B4', 'f', { f: 'SUM(G7:G' + fin + ')', v: 0, t: 'n' }, 20) +
+        _xlsxCell('C4', 'f', { f: 'SUM(H7:H' + fin + ')', v: 0, t: 'n' }, 21) +
+        '</row>';
+    rows += '<row r="5">' + _xlsxCell('A5', 's', 'Cantidad a pedir = promedio semanal × semanas − stock. Puedes editarla a mano. Total = cantidad × último costo.', 25) + '</row>';
+    rows += '<row r="6">' + head.map((h, i) => _xlsxCell(_xlsxCol(i + 1) + '6', 's', h, i === 0 ? 2 : 1)).join('') + '</row>';
+    const colsInv = ['A', 'B', 'C', 'D', 'E', 'F'];
+    for (let r = 7; r <= fin; r++) {
         let cells = '';
-        if (r === 6) {
-            colsInv.forEach(pair => {
-                const col = pair[0], invCol = pair[1];
-                const st = col === 'A' ? 14 : (col === 'B' || col === 'C' ? 3 : (col === 'D' ? 7 : (col === 'E' ? 11 : 27)));
-                cells += _xlsxCell(col + r, 'f', { f: 'IFERROR(FILTER(Inventario!$' + invCol + '$2:$' + invCol + '$' + last + ',Inventario!$I$2:$I$' + last + '=TRUE),"")', v: null }, st);
+        if (r === 7) {
+            colsInv.forEach(col => {
+                const st = col === 'A' ? 14 : (col === 'B' ? 3 : (col === 'D' ? 29 : (col === 'E' ? 11 : 27)));
+                cells += _xlsxCell(col + r, 'f', { f: 'IFERROR(FILTER(Inventario!$' + col + '$2:$' + col + '$' + last + ',Inventario!$F$2:$F$' + last + '=TRUE),"")', v: null }, st);
             });
         }
-        cells += '<c r="G' + r + '" s="18"/>';
+        cells += _xlsxCell('G' + r, 'f', { f: 'IF(A' + r + '="","",MAX(0,ROUND(D' + r + '*$B$2-E' + r + ',0)))', v: null }, 18);
         cells += _xlsxCell('H' + r, 'f', { f: 'IF(A' + r + '="","",G' + r + '*B' + r + ')', v: null }, 5);
-        cells += _xlsxCell('I' + r, 'f', { f: 'IF(A' + r + '="","",G' + r + '*C' + r + ')', v: null }, 4);
         rows += '<row r="' + r + '">' + cells + '</row>';
     }
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
         '<cols>' +
         '<col min="1" max="1" width="34" customWidth="1" style="14"/>' +
-        '<col min="2" max="3" width="13" customWidth="1" style="3"/>' +
-        '<col min="4" max="4" width="10" customWidth="1" style="7"/>' +
-        '<col min="5" max="5" width="9" customWidth="1" style="11"/>' +
-        '<col min="6" max="6" width="10" customWidth="1" style="27"/>' +
-        '<col min="7" max="7" width="10" customWidth="1" style="18"/>' +
+        '<col min="2" max="2" width="13" customWidth="1" style="3"/>' +
+        '<col min="3" max="3" width="10" customWidth="1" style="27"/>' +
+        '<col min="4" max="4" width="16" customWidth="1" style="29"/>' +
+        '<col min="5" max="6" width="9" customWidth="1" style="11"/>' +
+        '<col min="7" max="7" width="15" customWidth="1" style="18"/>' +
         '<col min="8" max="8" width="14" customWidth="1" style="5"/>' +
-        '<col min="9" max="9" width="14" customWidth="1" style="4"/>' +
         '</cols>' +
-        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="5" topLeftCell="A6" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="6" topLeftCell="A7" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
         '<sheetData>' + rows + '</sheetData>' +
-        '<mergeCells count="2"><mergeCell ref="A1:I1"/><mergeCell ref="A4:I4"/></mergeCells>' +
+        '<dataValidations count="2">' +
+        '<dataValidation type="list" allowBlank="0" showDropDown="0" sqref="B2"><formula1>"1,2,3,4"</formula1></dataValidation>' +
+        '<dataValidation type="list" allowBlank="1" showDropDown="0" sqref="F7:F' + fin + '"><formula1>"TRUE,FALSE"</formula1></dataValidation>' +
+        '</dataValidations>' +
+        '<mergeCells count="3"><mergeCell ref="A1:H1"/><mergeCell ref="C2:H2"/><mergeCell ref="A5:H5"/></mergeCells>' +
         '</worksheet>';
 }
 function _xlsxLibro(filas) {
@@ -9464,22 +9461,28 @@ function _xlsxLibro(filas) {
     ]);
 }
 function generarArchivoPedido() {
-    // Genera la hoja TAL CUAL como archivo Excel (.xlsx) con el stock ACTUAL
-    // del teléfono: pestañas Inventario / Pedido, mismos colores, fórmulas,
-    // casilla Pedir y totales. Al compartirlo, el teléfono ofrece Google
-    // Sheets, que lo abre como hoja de cálculo.
+    // Excel REAL (.xlsx) desde el POS con stock ACTUAL del teléfono.
+    // Inventario: todos, solo Producto/Último costo/Rotación/Promedio
+    // semanal/Stock/✓Pedir. Respeta palomeados guardados de la vista
+    // Pedido; si no hay, nada pre-marcado y Sergio elige en Sheets.
+    // Pedido: FILTER + selector 1/2/3/4 semanas (inicia en 2).
     const v30 = pedidoVendidas30();
-    const filas = [...productos].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es')).map(p => {
-        const id = String(p.id);
-        const u = v30[id] || 0;
-        const m = pedidoMargenPct(p);
-        const sug = pedidoSugerido(u, p.stock);
-        return [p.nombre, +(Number(p.costo) || 0).toFixed(2), +(Number(p.precio) || 0).toFixed(2), m === null ? null : +m.toFixed(1), Number(p.stock) || 0, u, pedidoRotacion(u), sug, +(sug * (Number(p.costo) || 0)).toFixed(2)];
+    let guardados = {};
+    try { guardados = (pedLeerGuardados().ids || {}); } catch (e) { guardados = {}; }
+    const filas = [...(productos || [])].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es')).map(p => {
+        const u = v30[String(p.id)] || 0;
+        return {
+            nombre: p.nombre || '',
+            costo: Number(p.costo) || 0,
+            rot: pedidoRotacion(u),
+            prom: u / 30 * 7,
+            stock: Number(p.stock) || 0,
+            pedir: !!guardados[String(p.id)]
+        };
     });
     const xlsx = _xlsxLibro(filas);
-    const fecha = hoy();
-    _compartirArchivo('inventario_para_pedir_' + fecha + '.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    if (window.toast) window.toast('Archivo listo. Elige Google Sheets para abrirlo.');
+    _compartirArchivo('inventario_para_pedir_' + hoy() + '.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    if (window.toast) window.toast('Archivo listo con stock actual. Elige Google Sheets para abrirlo.');
 }
 
 // Exporta SOLO los palomeados guardados a un .xlsx para Google Sheets:
@@ -9562,28 +9565,7 @@ function _xlsxLibroPalomeados(filas) {
         { name: 'xl/styles.xml', data: _xlsxStylesXml() }
     ]);
 }
-function pedExportarSheets() {
-    const g = pedLeerGuardados();
-    const ids = Object.keys(g.ids || {});
-    if (!ids.length) {
-        if (window.toast) window.toast('Primero palomea los productos que van a pedir.');
-        else alert('Primero palomea los productos que van a pedir.');
-        return;
-    }
-    if (!pedDatos.length && (productos || []).length) {
-        const v30 = pedidoVendidas30();
-        pedDatos = (productos || []).map(p => { const u = v30[String(p.id)] || 0; return { id: String(p.id), nombre: p.nombre || '', costo: Number(p.costo) || 0, rot: pedidoRotacion(u), prom: u / 30 * 7, stock: Number(p.stock) || 0 }; });
-    }
-    const filas = pedDatos.filter(f => g.ids[f.id])
-        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-    if (!filas.length) {
-        if (window.toast) window.toast('Los palomeados ya no están en inventario.');
-        return;
-    }
-    const xlsx = _xlsxLibroPalomeados(filas);
-    _compartirArchivo('inventario_para_pedir_' + hoy() + '.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    if (window.toast) window.toast(filas.length + ' palomeados listos. Elige Google Sheets para abrirlo.');
-}
+function pedExportarSheets() { generarArchivoPedido(); }
 
 // -------------------- PEDIDO (vista en el POS) --------------------
 // Columnas: Producto, Último costo, Rotación, Promedio semanal, Stock, Pedir.
@@ -10818,7 +10800,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-26-b';
+const APP_BUILD = '2026-12-26-c';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){

@@ -1,8 +1,8 @@
-// Service worker mínimo de DIGAR POS (creado 2026-11-06: el archivo faltaba y
-// el registro en index.html fallaba). Cachea la app para uso sin internet;
-// los datos (ventas, clientes, inventario) viven en localStorage/IndexedDB,
-// NO en esta caché, así que actualizar la app no borra datos.
-const CACHE = 'digar-pos-v2';
+// Service worker DIGAR POS v3 (2026-12-29): red primero para la app
+// (index/navegación) para que una versión nueva nunca quede atrapada en
+// caché; caché solo como respaldo sin internet. Los datos viven en
+// localStorage/IndexedDB, NO en esta caché: actualizar no borra datos.
+const CACHE = 'digar-pos-v3';
 const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS)).catch(() => {}));
@@ -15,7 +15,19 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
-  if (url.origin !== self.location.origin) return; // mapas, Firebase, etc.: a la red
+  if (url.origin !== self.location.origin) return;
+  const esApp = e.request.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
+  if (esApp) {
+    // Red primero: siempre la versión más nueva si hay internet.
+    e.respondWith(
+      fetch(e.request).then(res => {
+        const copia = res.clone();
+        caches.open(CACHE).then(c => c.put('./index.html', copia)).catch(() => {});
+        return res;
+      }).catch(() => caches.match('./index.html'))
+    );
+    return;
+  }
   e.respondWith(
     caches.match(e.request).then(r => r || fetch(e.request).then(res => {
       const copia = res.clone();

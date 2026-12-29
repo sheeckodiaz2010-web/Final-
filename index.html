@@ -2089,6 +2089,22 @@ function cargarTransacciones() {
 let productos = cargarProductos();
 let promos = (function () { const l = _leerJSON('digar_promos', []); return Array.isArray(l) ? l : []; })();
 let clientes = cargarClientes();
+// Clientes eliminados (2026-12-29): marca invisible local+nube para que la
+// sincronizacion o un respaldo viejo no reviva un cliente borrado.
+// Registro por id con fecha: eliminado=true borra, false = deshacer/restaurado.
+let clientesEliminados = (function(){ const v=_leerJSON('digar_clientes_eliminados',[]); return Array.isArray(v)?v.filter(x=>x&&x.id!=null):[]; })();
+function _fusionarClientesEliminados(a,b){
+ const m=new Map();
+ [...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])].forEach(x=>{ if(!x||x.id==null)return; const k=String(normalizarId(x.id)); const prev=m.get(k); if(!prev||(Number(x.ts)||0)>=(Number(prev.ts)||0)) m.set(k,{id:normalizarId(x.id),ts:Number(x.ts)||0,eliminado:x.eliminado!==false}); });
+ return [...m.values()];
+}
+function _idsClientesEliminados(){ return new Set(clientesEliminados.filter(x=>x.eliminado!==false).map(x=>String(normalizarId(x.id)))); }
+function _filtrarClientesEliminados(lista){ const ids=_idsClientesEliminados(); return (Array.isArray(lista)?lista:[]).filter(c=>c&&!ids.has(String(normalizarId(c.id)))); }
+function _marcarClienteEliminado(id,eliminado){
+ clientesEliminados=_fusionarClientesEliminados(clientesEliminados,[{id:normalizarId(id),ts:Date.now(),eliminado:eliminado!==false}]);
+ _escribirSiCambio('digar_clientes_eliminados',clientesEliminados);
+}
+clientes=_filtrarClientesEliminados(clientes);
 let transacciones = cargarTransacciones();
 
 (function separarExtraDeVentas() {
@@ -2222,6 +2238,7 @@ function guardarTodo() {
     _escribirSiCambio('yimi_carrito', carrito);
     _escribirSiCambio('digar_promos', promos);
     _escribirSiCambio('yimi_clientes', clientes);
+    _escribirSiCambio('digar_clientes_eliminados', clientesEliminados);
     guardarTransacciones();
     _escribirSiCambio('yimi_config_ticket', configTicket);
     actualizarContadorClientesUI();
@@ -2451,7 +2468,8 @@ function _aplicarDatosNube(data, transNube) {
     try {
         guardarRespaldoPreCambio('nube');
         productos = fusionarPorId(productos, data.productos);
-        clientes = fusionarPorId(clientes, (data.clientes || []).filter(c => !esClienteGeneral(c)).map(c => ({ ...c, dias: Array.isArray(c.dias) ? c.dias : [] })));
+        clientesEliminados = _fusionarClientesEliminados(clientesEliminados, data.clientesEliminados || []);
+        clientes = _filtrarClientesEliminados(fusionarPorId(clientes, (data.clientes || []).filter(c => !esClienteGeneral(c)).map(c => ({ ...c, dias: Array.isArray(c.dias) ? c.dias : [] }))));
         if (clienteSeleccionado && !clientes.some(c => normalizarId(c.id) === normalizarId(clienteSeleccionado.id))) clienteSeleccionado = null;
         if (Array.isArray(transNube) && transNube.length) transacciones = fusionarPorId(transacciones, transNube);
         configTicket = data.configTicket || configTicket;
@@ -2471,6 +2489,7 @@ function _aplicarDatosNube(data, transNube) {
         ordenarProductosAlfabetico();
         _escribirSiCambio('yimi_productos', productos);
         _escribirSiCambio('yimi_clientes', clientes);
+        _escribirSiCambio('digar_clientes_eliminados', clientesEliminados);
         guardarTransacciones();
         _escribirSiCambio('yimi_config_ticket', configTicket);
         renderVenta();
@@ -2559,10 +2578,10 @@ async function subirDatosNube() {
             }
         } catch (e) {}
         const mesesTrans = docs.map(d => d.sufijo);
-        const mainHash = hashSimple(JSON.stringify({ productos, clientes, configTicket, promos: promos || [], promosTs, mesesTrans }));
+        const mainHash = hashSimple(JSON.stringify({ productos, clientes, clientesEliminados, configTicket, promos: promos || [], promosTs, mesesTrans }));
         if (_hashesNube.__main !== mainHash) {
             await firestoreDocRef.set({
-                productos, clientes, configTicket,
+                productos, clientes, clientesEliminados, configTicket,
                 promos: promos || [], promosTs, mesesTrans, formatoNube: 2,
                 transacciones: firebase.firestore.FieldValue.delete(),
                 _origen: instanciaId,
@@ -2663,7 +2682,7 @@ function deshacerUltimoBorrado() {
     _guardarPapelera();
     try {
         if (item.tipo === 'producto') productos.push(item.datos);
-        else if (item.tipo === 'cliente') clientes.push(item.datos);
+        else if (item.tipo === 'cliente') { _marcarClienteEliminado(item.datos.id,false); if(!clientes.some(c=>normalizarId(c.id)===normalizarId(item.datos.id))) clientes.push(item.datos); }
         else if (item.tipo === 'transaccion') transacciones.unshift(item.datos);
         else if (item.tipo === 'promo') promos.unshift(item.datos);
         guardarTodo();
@@ -2678,7 +2697,7 @@ function respaldoLocalAutomatico(forzar) {
         const ahora = Date.now();
         if (!forzar && ahora - _ultimoRespaldoAuto < 3600000) return true;
         _ultimoRespaldoAuto = ahora;
-        const data = JSON.stringify({ productos, clientes, transacciones, configTicket, categorias: (typeof todasLasCategorias === 'function' ? todasLasCategorias() : []), fecha: new Date().toISOString() });
+        const data = JSON.stringify({ productos, clientes, clientesEliminados, transacciones, configTicket, categorias: (typeof todasLasCategorias === 'function' ? todasLasCategorias() : []), fecha: new Date().toISOString() });
         localStorage.setItem('digar_respaldo_auto', data);
         const verif = JSON.parse(localStorage.getItem('digar_respaldo_auto'));
         if (!verif || !Array.isArray(verif.productos)) throw new Error('verificacion del respaldo local fallo');
@@ -2693,7 +2712,7 @@ function respaldoLocalAutomatico(forzar) {
 // FIX 1/4: copia del estado actual antes de importar o de aplicar cambios de la nube.
 function guardarRespaldoPreCambio(motivo) {
     try {
-        const data = JSON.stringify({ productos, clientes, transacciones, configTicket, categorias: (typeof todasLasCategorias === 'function' ? todasLasCategorias() : []), motivo, fecha: new Date().toISOString() });
+        const data = JSON.stringify({ productos, clientes, clientesEliminados, transacciones, configTicket, categorias: (typeof todasLasCategorias === 'function' ? todasLasCategorias() : []), motivo, fecha: new Date().toISOString() });
         localStorage.setItem('digar_respaldo_previo', data);
         return true;
     } catch (e) { return false; }
@@ -3737,10 +3756,11 @@ async function menuClienteAccion(accion) {
         // FIX 12: avisar si tiene credito pendiente o ventas, y pedir confirmacion explicita.
         const _cred = (obtenerCreditosPorCliente().find(g => (g.clienteId != null && normalizarId(g.clienteId) === idNum) || g.nombre === c.nombre) || {}).saldo || 0;
         const _nVentas = transacciones.filter(x => (x.clienteId != null && normalizarId(x.clienteId) === idNum) || x.clienteNombre === c.nombre).length;
-        if (_cred > 0) { if (!await confirmarPro(`"${c.nombre}" tiene ${money(_cred)} de crédito pendiente. Si lo eliminas, ese saldo quedará sin cliente. ¿Eliminar de todos modos?`)) return; }
-        else if (_nVentas > 0) { if (!await confirmarPro(`¿Eliminar a "${c.nombre}"? Tiene ${_nVentas} venta(s) en el historial (el historial se conserva, pero sin cliente).`)) return; }
-        else if (!await confirmarPro(`¿Eliminar a "${c.nombre}"?`)) return;
+        if (_cred > 0) { if (!await confirmarPro(`"${c.nombre}" tiene ${money(_cred)} de crédito pendiente. Si lo eliminas, ese saldo quedará sin cliente. Se borra del teléfono y de la nube. Ya no volverá a aparecer. Se borra del teléfono y de la nube. Ya no volverá a aparecer. ¿Eliminar de todos modos?`)) return; }
+        else if (_nVentas > 0) { if (!await confirmarPro(`¿Eliminar a "${c.nombre}"? Tiene ${_nVentas} venta(s) en el historial (el historial se conserva, pero sin cliente). Se borra del teléfono y de la nube. Ya no volverá a aparecer.`)) return; }
+        else if (!await confirmarPro(`¿Eliminar a "${c.nombre}"? Se borra del teléfono y de la nube. Ya no volverá a aparecer.`)) return;
         guardarEnPapelera('cliente', c.nombre, { ...c }); // FIX 20: deshacer
+        _marcarClienteEliminado(idNum,true);
         clientes = clientes.filter(x => normalizarId(x.id) !== idNum);
         if (clienteSeleccionado && normalizarId(clienteSeleccionado.id) === idNum) {
             clienteSeleccionado = null;
@@ -3893,10 +3913,11 @@ async function eliminarClienteActual() {
     const _c = clientes.find(x => normalizarId(x.id) === id);
     const _cred = _c ? ((obtenerCreditosPorCliente().find(g => (g.clienteId != null && normalizarId(g.clienteId) === id) || g.nombre === _c.nombre) || {}).saldo || 0) : 0;
     const _nVentas = transacciones.filter(x => (x.clienteId != null && normalizarId(x.clienteId) === id) || (_c && x.clienteNombre === _c.nombre)).length;
-    if (_cred > 0) { if (!await confirmarPro(`"${_c ? _c.nombre : ''}" tiene ${money(_cred)} de crédito pendiente. ¿Eliminar de todos modos?`)) return; }
-    else if (_nVentas > 0) { if (!await confirmarPro(`¿Eliminar esta tienda/cliente? Tiene ${_nVentas} venta(s) en el historial.`)) return; }
-    else if (!await confirmarPro('¿Eliminar esta tienda/cliente?')) return;
+    if (_cred > 0) { if (!await confirmarPro(`"${_c ? _c.nombre : ''}" tiene ${money(_cred)} de crédito pendiente. Se borra del teléfono y de la nube. Ya no volverá a aparecer. Se borra del teléfono y de la nube. Ya no volverá a aparecer. ¿Eliminar de todos modos?`)) return; }
+    else if (_nVentas > 0) { if (!await confirmarPro(`¿Eliminar esta tienda/cliente? Tiene ${_nVentas} venta(s) en el historial (se conserva). Se borra del teléfono y de la nube. Ya no volverá a aparecer.`)) return; }
+    else if (!await confirmarPro('¿Eliminar esta tienda/cliente? Se borra del teléfono y de la nube. Ya no volverá a aparecer.')) return;
     if (_c) guardarEnPapelera('cliente', _c.nombre, { ..._c });
+    _marcarClienteEliminado(id,true);
     clientes = clientes.filter(x => normalizarId(x.id) !== id);
     if (clienteSeleccionado && normalizarId(clienteSeleccionado.id) === id) {
         clienteSeleccionado = null;
@@ -9956,7 +9977,7 @@ async function guardarArchivoRespaldo(data) {
 }
 
 async function compartirRespaldo() {
-    const data = JSON.stringify({ productos, clientes, transacciones, configTicket, categorias: todasLasCategorias() });
+    const data = JSON.stringify({ productos, clientes, clientesEliminados, transacciones, configTicket, categorias: todasLasCategorias() });
     const nombre = 'respaldo_digar_' + hoy() + '.json';
     try {
         for (const tipo of ['application/json', 'text/plain']) {
@@ -9973,7 +9994,7 @@ async function compartirRespaldo() {
 }
 
 async function procesarExportarDatos() {
-    const data = JSON.stringify({ productos, clientes, transacciones, configTicket, categorias: todasLasCategorias() }, null, 2);
+    const data = JSON.stringify({ productos, clientes, clientesEliminados, transacciones, configTicket, categorias: todasLasCategorias() }, null, 2);
     const ok = await guardarArchivoRespaldo(data);
     if (!ok) return;
     localStorage.setItem('yimi_ultimo_respaldo', new Date().toISOString());
@@ -10015,7 +10036,8 @@ async function aplicarRespaldo(json, opts) {
         const data = JSON.parse(json);
         if (!data || typeof data !== 'object') throw new Error('respaldo invalido');
         if (data.productos) productos = data.productos;
-        if (data.clientes) clientes = data.clientes.filter(c => !esClienteGeneral(c));
+        clientesEliminados = _fusionarClientesEliminados(clientesEliminados, data.clientesEliminados || []);
+        if (data.clientes) clientes = _filtrarClientesEliminados(data.clientes.filter(c => !esClienteGeneral(c)));
         if (data.transacciones) transacciones = data.transacciones;
         if (data.configTicket) configTicket = data.configTicket;
         if (Array.isArray(data.categorias)) { categoriasProd = data.categorias; guardarCategoriasProd(); chipsFirma = ''; }
@@ -10800,7 +10822,7 @@ function procesarCodigoQRPedido(texto) {
 
 // -------------------- REGISTRO SERVICE WORKER (PWA) + AVISO DE ACTUALIZACIÓN --------------------
 // Al publicar una versión nueva se cambia APP_BUILD; la app lo compara con el del servidor y avisa.
-const APP_BUILD = '2026-12-26-c';
+const APP_BUILD = '2026-12-29-a';
 let _actPreguntando = false, _actUltima = 0, _actAplicando = false, _actUltimoChequeo = 0, _actDisponible = false, _actVersionServidor = '';
 const _urlApp = () => location.href.split('#')[0].split('?')[0];
 function _actPaso(txt, pct){
@@ -11392,7 +11414,7 @@ async function driveSubir(manual, forzar) {
     if (!navigator.onLine) { if (manual) drivePintar('Sin internet'); return false; }
     _driveSubiendo = true;
     try {
-        const cuerpo = JSON.stringify({ clave: c.clave, datos: { productos, clientes, transacciones, configTicket, categorias: todasLasCategorias() } });
+        const cuerpo = JSON.stringify({ clave: c.clave, datos: { productos, clientes, clientesEliminados, transacciones, configTicket, categorias: todasLasCategorias() } });
         const hdr = { 'Content-Type': 'text/plain;charset=utf-8' };
         let confirmado = true;
         try {
